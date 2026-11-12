@@ -35,7 +35,8 @@ let server = null;
 let fileServerConfig = {
     defaultCacheControl: 'public, max-age=3600',
     enableSitemapCheck: true,
-    enableThemeDetection: true
+    enableThemeDetection: true,
+    storage: process.env.COCREATE_FILE_STORAGE || null
 };
 
 /**
@@ -232,6 +233,7 @@ async function resolveFile({ pathname, hostname, organizationId, crud, session, 
 
     const queryData = {
         method: "object.read",
+        ...(fileServerConfig.storage ? { storage: fileServerConfig.storage } : {}),
         host: hostname,
         array: "files",
         organization_id: organizationId,
@@ -335,6 +337,7 @@ async function getDefaultFile({ fileName, hostname, organizationId, crud }) {
     const activeCrud = crud || (server ? server.crud : null);
     const queryData = {
         method: "object.read",
+        ...(fileServerConfig.storage ? { storage: fileServerConfig.storage } : {}),
         host: hostname,
         array: "files",
         organization_id: organizationId,
