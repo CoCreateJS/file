@@ -35,8 +35,7 @@ let server = null;
 let fileServerConfig = {
     defaultCacheControl: 'public, max-age=3600',
     enableSitemapCheck: true,
-    enableThemeDetection: true,
-    storage: process.env.COCREATE_FILE_STORAGE || null
+    enableThemeDetection: true
 };
 
 /**
@@ -142,8 +141,16 @@ async function send(req, res) {
 
         const session = await createRequestSession(req, organization.uuid, hostname);
         const organizationId = organization.uuid;
-        res.setHeader("organization", organization.uuid);
-        res.setHeader("storage", !!organization.storage);
+        const hostScope = Array.isArray(organization.host)
+            ? organization.host.find(entry => typeof entry?.name === "string" &&
+                entry.name.toLowerCase() === hostname.toLowerCase())
+            : undefined;
+        const scopeHeaders = { organization: organizationId };
+        if (typeof hostScope?.storage === "string" && hostScope.storage.trim())
+            scopeHeaders.storage = hostScope.storage;
+        if (typeof hostScope?.database === "string" && hostScope.database.trim())
+            scopeHeaders.database = hostScope.database;
+        for (const [name, value] of Object.entries(scopeHeaders)) res.setHeader(name, value);
         res.setHeader("Access-Control-Allow-Origin", "*");
         res.setHeader("Access-Control-Allow-Methods", "");
         res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
@@ -167,7 +174,8 @@ async function send(req, res) {
         });
 
         if (statusCode === 304) {
-            await sendResponse({ res, src: null, statusCode, file, organizationId, cachePolicies: session.policies });
+            await sendResponse({ res, src: null, statusCode, file, organizationId,
+                scopeHeaders, cachePolicies: session.policies });
             return;
         }
 
@@ -204,6 +212,7 @@ async function send(req, res) {
             headers: { "Content-Type": contentType },
             file,
             organizationId: organizationId,
+            scopeHeaders,
             db: activeDb,
             cachePolicies: session.policies,
             organizationCacheControl: organization["cache-control"]
@@ -238,7 +247,6 @@ async function resolveFile({ pathname, hostname, organizationId, db, session, re
 
     const queryData = {
         method: "object.read",
-        ...(fileServerConfig.storage ? { storage: fileServerConfig.storage } : {}),
         host: hostname,
         array: "files",
         organization_id: organizationId,
@@ -509,7 +517,7 @@ async function normalizeSrc({ src, contentType, pathname, file, organization, ur
  * @private
  * @environment server
  */
-async function sendResponse({ res, src, statusCode, headers, file, organizationId, db, organizationCacheControl, cachePolicies }) {
+async function sendResponse({ res, src, statusCode, headers, file, organizationId, scopeHeaders, db, organizationCacheControl, cachePolicies }) {
     try {
         const responseHeaders = { ...headers };
         const getHeaderKey = (name) => Object.keys(responseHeaders)
@@ -528,6 +536,11 @@ async function sendResponse({ res, src, statusCode, headers, file, organizationI
             for (const [name, value] of Object.entries(file.headers)) {
                 if (value !== undefined && value !== null) setHeader(name, value);
             }
+        }
+
+        // Host scope is resolved by the server and must not be overridden by file metadata.
+        for (const [name, value] of Object.entries(scopeHeaders ?? {})) {
+            if (value !== undefined && value !== null) setHeader(name, value);
         }
 
         const updated = getLastModified(file);
