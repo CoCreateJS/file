@@ -850,7 +850,7 @@ async function upload(element, data) {
 			let key = input.getAttribute("key");
 
 			Data.broadcastClient = false;
-			Data.method = "object.update";
+			Data.method = "db.object.update";
 			if (!Data.array) Data.array = "files";
 
 			let path = input.getAttribute("path");

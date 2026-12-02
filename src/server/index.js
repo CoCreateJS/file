@@ -246,7 +246,7 @@ async function resolveFile({ pathname, hostname, organizationId, db, session, re
     }
 
     const queryData = {
-        method: "object.read",
+        method: "db.object.read",
         host: hostname,
         array: "files",
         organization_id: organizationId,
@@ -269,7 +269,7 @@ async function resolveFile({ pathname, hostname, organizationId, db, session, re
             statusCode = 403;
         } else if (cachePolicy.policy === "authorize") {
             const authorizationRequest = {
-                method: "object.read", host: hostname, array: "files",
+                method: "db.object.read", host: hostname, array: "files",
                 organization_id: organizationId,
                 filter: { query: { uuid: file.uuid }, limit: 1 }
             };
@@ -292,7 +292,7 @@ async function resolveFile({ pathname, hostname, organizationId, db, session, re
     let src = statusCode === 304 ? null : file?.src || "";
     if (statusCode !== 304 && file?.uuid && file.src == null) {
         const result = await activeDb.execute({
-            method: "object.read", host: hostname, array: file.array,
+            method: "db.object.read", host: hostname, array: file.array,
             object: { uuid: file.uuid }, organization_id: organizationId
         });
         const payload = result?.object?.find(item => String(item.uuid) === String(file.uuid));

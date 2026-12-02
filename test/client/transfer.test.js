@@ -80,14 +80,14 @@ test('export bundles round-trip into the chosen destination without inheriting s
     const f = fixture(async data => ({ object: data.method.endsWith('.read') ? [record] : [data.object] }));
     const bundles = await f.exportData({ data: { type: 'object', array: 'apis', database: 'dev', object: 'existing' } });
     await f.importData({ import: [{ data: { type: 'object', array: 'apis', database: 'test' } }] }, bundles);
-    assert.deepEqual(f.calls[1], { type: 'object', array: 'apis', database: 'test', method: 'object.update', upsert: true, object: record });
+    assert.deepEqual(f.calls[1], { type: 'object', array: 'apis', database: 'test', method: 'db.object.update', upsert: true, object: record });
     assert.deepEqual(bundles[0].object[0], record);
 });
 
 test('plain JSON records import as creates; existing IDs use upsert', async () => {
     const f = fixture();
     await f.importData({ data: { type: 'object', array: 'apis' } }, [{ name: 'new' }, { _id: 'saved' }]);
-    assert.deepEqual(f.calls.map(data => data.method), ['object.create', 'object.update']);
+    assert.deepEqual(f.calls.map(data => data.method), ['db.object.create', 'db.object.update']);
 });
 
 test('file input imports parse file.src separately from the file metadata', async () => {

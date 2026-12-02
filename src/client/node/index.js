@@ -588,12 +588,12 @@ export default async function file(
             }
             const update = Boolean(data.object?.uuid || data.object?._id || data.filter);
             const request = {
-                method: update ? "object.update" : "object.create",
+                method: update ? "db.object.update" : "db.object.create",
                 ...(update && { upsert: true }),
                 ...config,
                 ...data
             };
-            const batch = request.method === "object.update" && request.upsert === true && !request.filter &&
+            const batch = request.method === "db.object.update" && request.upsert === true && !request.filter &&
                 Array.isArray(request.object) && request.object.length > 1 &&
                 request.object.every(record => record?.uuid || record?._id);
             const objects = batch ? request.object : [request.object];
@@ -679,7 +679,7 @@ export async function download(CoCreateConfig, configPath, match, options) {
     while (true) {
         const request = {
             ...config,
-            method: 'object.read',
+            method: 'db.object.read',
             array: 'files',
             organization_id: config.organization_id,
             filter: {
@@ -758,7 +758,7 @@ export async function deleteFiles(CoCreateConfig, configPath, match, options) {
     let pathname = pathArg.startsWith('/') ? pathArg : `/${pathArg}`;
 
     let filter = {
-        method: 'object.delete',
+        method: 'db.object.delete',
         array: 'files',
         filter: {
             query: {

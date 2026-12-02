@@ -132,7 +132,7 @@ for (const [name, content, contentType, encoded] of [
         assert.equal(request.object['content-type'], contentType);
         assert.equal(request.object.name, name);
         assert.equal(request.object.pathname, `/src/${name}`);
-        assert.equal(request.method, 'object.update');
+        assert.equal(request.method, 'db.object.update');
         assert.equal(request.upsert, true);
         assert.deepEqual(f.exits, [0]);
     });
