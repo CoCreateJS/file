@@ -327,6 +327,8 @@ export default async function file(
             if (typeof directory.$data === "string") {
                 if (isDirectory) {
                     skip = "directory";
+                } else if (!["application/json", "application/javascript", "text/javascript"].includes(mimeType)) {
+                    continue;
                 } else {
                     isData = true;
                     data = await getData(
@@ -421,7 +423,7 @@ export default async function file(
 
             if (skip !== "directory") {
                 let response = await runStore(data);
-                if (!response || response.error) {
+                if (!response || response.success === false || response.error) {
                     console.error(`Upload not confirmed: ${filePath}`, response?.error || "No server confirmation received");
                 } else if (isData) {
                     console.log(`Saved: ${entryPath}/${file}`);
@@ -584,22 +586,25 @@ export default async function file(
             if (typeof data === "string" || (data && Array.isArray(data))) {
                 return null;
             }
+            const update = Boolean(data.object?.uuid || data.object?._id || data.filter);
+            const request = {
+                method: update ? "object.update" : "object.create",
+                ...(update && { upsert: true }),
+                ...config,
+                ...data
+            };
+            const batch = request.method === "object.update" && request.upsert === true && !request.filter &&
+                Array.isArray(request.object) && request.object.length > 1 &&
+                request.object.every(record => record?.uuid || record?._id);
+            const objects = batch ? request.object : [request.object];
             let response;
-            if (!data.object || (!data.object._id && !data.filter)) {
-                response = await crud.send({
-                    method: "object.create",
-                    ...config,
-                    ...data
-                });
-            } else {
-                response = await crud.send({
-                    method: "object.update",
-                    ...config,
-                    ...data,
-                    upsert: true
-                });
+            for (const object of objects) {
+                response = await crud.send({ ...request, ...(object !== undefined && { object }) });
+                if (!response || response.success === false || response.error) {
+                    failed++;
+                    return response;
+                }
             }
-            if (!response || response.error) failed++;
             return response;
         } catch (err) {
             failed++;

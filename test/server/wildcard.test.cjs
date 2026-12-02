@@ -11,7 +11,7 @@ for (const found of [true, false]) {
         const queries = [];
         const wildcard = { _id: 'wildcard', src: 'wildcard content', headers: { 'cache-control': 'public' } };
         const notFound = { src: 'not found', headers: { 'cache-control': 'public' } };
-        const crud = { send: async data => {
+        const db = { execute: async data => {
             queries.push(data.filter.query.pathname);
             return { object: queries.length === 2 && found ? [wildcard] : [] };
         } };
@@ -19,7 +19,7 @@ for (const found of [true, false]) {
             getCachePolicy,
             getDefaultFile: async () => ({ object: [notFound] })
         });
-        const result = await resolveFile({ pathname: '/components/missing.html', hostname: 'example.test', organizationId: 'org', crud });
+        const result = await resolveFile({ pathname: '/components/missing.html', hostname: 'example.test', organizationId: 'org', db });
         assert.deepEqual(queries, ['/components/missing.html', '/components/*.html']);
         assert.equal(result.statusCode, found ? 200 : 404);
         assert.equal(result.src, found ? 'wildcard content' : 'not found');

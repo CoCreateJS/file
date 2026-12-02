@@ -22,7 +22,7 @@ test('shared MIME lookup supplies inferred types and retains explicit HTTP param
         const send = vm.runInNewContext(`(() => { ${sendCode}; return send; })()`, {
             URL, getContentType,
             console: { error(...args) { throw new Error(args.join(' ')); } },
-            server: { crud: { getOrganization: async () => ({ _id: 'test' }) } },
+            server: { db: { getOrganization: async () => ({ uuid: 'test' }) } },
             fileServerConfig: { enableThemeDetection: false, enableSitemapCheck: false },
             createRequestSession: async () => ({ policies: [] }),
             handleTrailingSlash: () => false,

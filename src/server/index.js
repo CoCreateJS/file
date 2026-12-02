@@ -103,41 +103,46 @@ async function createRequestSession(req, organizationId, hostname) {
  */
 async function send(req, res) {
     try {
-        const activeCrud = server ? server.crud : null;
+        const activeDb = server ? server.db : null;
 
         // Parse the URL structure internally from the incoming request
         const urlObject = new URL(`http://${req.headers.host || 'localhost'}${req.url}`);
         const hostname = urlObject.hostname;
         let pathname = urlObject.pathname;
 
-        // Resolve Organization dynamically from the injected CRUD instance
+        // Resolve the organization through DB
         let organization = null;
-        if (activeCrud) {
+        if (server?.db) {
             try {
-                organization = await activeCrud.getOrganization({ host: hostname });
+                organization = await server.db.getOrganization({ host: hostname });
             } catch (err) {
                 console.error("[@cocreate/file/server] Failed to resolve organization details internally:", err);
             }
         }
 
         // 1. Check Organization active status
-        if (!organization || organization.error) {
-            const hostNotFound = await getDefaultFile({ fileName: "/hostNotFound.html", hostname, organizationId: null, crud: activeCrud });
+        if (!organization?.uuid || organization.error) {
+            const src = "Organization not found for host: " + hostname;
+            const file = {
+                src,
+                "content-type": "text/plain; charset=utf-8",
+                headers: { "cache-control": "no-store" }
+            };
             sendResponse({
                 res,
-                src: hostNotFound.object[0].src,
+                src,
                 statusCode: 404,
-                headers: { "Content-Type": hostNotFound.object[0]["content-type"] || "text/html" },
-                file: hostNotFound.object[0],
+                headers: { "Content-Type": file["content-type"] },
+                file,
                 organizationId: null,
-                crud: activeCrud
+                db: activeDb
             });
             return;
         }
 
-        const session = await createRequestSession(req, organization._id, hostname);
-        const organizationId = organization._id;
-        res.setHeader("organization", organization._id);
+        const session = await createRequestSession(req, organization.uuid, hostname);
+        const organizationId = organization.uuid;
+        res.setHeader("organization", organization.uuid);
         res.setHeader("storage", !!organization.storage);
         res.setHeader("Access-Control-Allow-Origin", "*");
         res.setHeader("Access-Control-Allow-Methods", "");
@@ -156,7 +161,7 @@ async function send(req, res) {
             pathname,
             hostname,
             organizationId,
-            crud: activeCrud,
+            db: activeDb,
             session,
             request: req
         });
@@ -187,7 +192,7 @@ async function send(req, res) {
             theme,
             state,
             session,
-            crud: activeCrud
+            db: activeDb
         });
 
 
@@ -199,14 +204,14 @@ async function send(req, res) {
             headers: { "Content-Type": contentType },
             file,
             organizationId: organizationId,
-            crud: activeCrud,
+            db: activeDb,
             cachePolicies: session.policies,
             organizationCacheControl: organization["cache-control"]
         });
 
         // 8. Async Sitemap Check
-        if (fileServerConfig.enableSitemapCheck && file) {
-            await sitemap.check({ file, host: hostname, crud: activeCrud });
+        if (fileServerConfig.enableSitemapCheck && file && statusCode < 400) {
+            await sitemap.check({ file, host: hostname, db: activeDb });
         }
 
     } catch (error) {
@@ -217,13 +222,13 @@ async function send(req, res) {
 }
 
 /**
- * Normalizes slash-ending paths, resolves files via wildcard mappings,
- * handles 404/403 fallbacks, and fetches asset sources.
+ * Resolves organization files and applies their access policies.
+ * Missing or denied files receive inline text responses.
  * @private
  * @environment server
  */
-async function resolveFile({ pathname, hostname, organizationId, crud, session, request, recursive = false }) {
-    const activeCrud = crud || (server ? server.crud : null);
+async function resolveFile({ pathname, hostname, organizationId, db, session, request, recursive = false }) {
+    const activeDb = db || (server ? server.db : null);
     let statusCode = 200;
     let file;
 
@@ -246,55 +251,25 @@ async function resolveFile({ pathname, hostname, organizationId, crud, session, 
         }
     };
 
-    // 1. Fetch File
-    if (
-        pathname.startsWith("/dist") ||
-        pathname.startsWith("/admin") ||
-        [
-            "/403.html",
-            "/404.html",
-            "/offline.html",
-            "/manifest.webmanifest",
-            "/service-worker.js"
-        ].includes(pathname)
-    ) {
-        const defaultResult = await getDefaultFile({ fileName: pathname, hostname, organizationId, crud: activeCrud });
-        file = defaultResult?.object?.[0];
-    } else {
-        const result = await activeCrud.send(queryData);
-        file = result?.object?.[0];
-    }
-
-    // 2. Wildcard fallback
-    if (!file) {
-        const fallbackPath = getWildcardPath(pathname);
-        queryData.filter.query.pathname = fallbackPath;
-        const result = await activeCrud.send(queryData);
-        file = result?.object?.[0];
-    }
-
-    // 3. Fallback to 404 if file completely missing
-    if (!file) {
-        statusCode = 404;
-        const pageNotFound = await getDefaultFile({ fileName: "/404.html", hostname, organizationId, crud: activeCrud });
-        file = pageNotFound?.object?.[0];
-    }
+    const result = await activeDb.execute(queryData);
+    file = result?.object?.[0];
+    if (!file) statusCode = 404;
 
     let cachePolicy = getCachePolicy(file, { headers: request?.headers, method: request?.method, recursive });
     if (statusCode === 200 && cachePolicy.policy !== "public") {
-        if (!session?.user_id || session.expires <= Date.now()) {
+        if (!file?.uuid || !session?.user_id || session.expires <= Date.now()) {
             statusCode = 403;
         } else if (cachePolicy.policy === "authorize") {
             const authorizationRequest = {
                 method: "object.read", host: hostname, array: "files",
                 organization_id: organizationId,
-                filter: { query: { _id: file._id }, limit: 1 }
+                filter: { query: { uuid: file.uuid }, limit: 1 }
             };
             const permission = await server?.authorize?.check(authorizationRequest, session.user_id);
             if (!permission || permission.error || (permission !== true && !permission.authorized)) statusCode = 403;
             else {
-                const result = await activeCrud.send(permission === true ? authorizationRequest : permission.authorized);
-                const allowed = !result?.error && result?.object?.find(item => String(item._id) === String(file._id));
+                const result = await activeDb.execute(permission === true ? authorizationRequest : permission.authorized);
+                const allowed = !result?.error && result?.object?.find(item => String(item.uuid) === String(file.uuid));
                 // A projection that excludes content must not trigger an unrestricted second read.
                 if (!allowed || allowed.src == null) statusCode = 403;
                 else file = allowed;
@@ -302,24 +277,23 @@ async function resolveFile({ pathname, hostname, organizationId, crud, session, 
         }
     }
 
-    if (statusCode === 403) {
-        const forbidden = await getDefaultFile({ fileName: "/403.html", hostname, organizationId, crud: activeCrud });
-        file = forbidden?.object?.[0];
+    if (statusCode === 403 || statusCode === 404) {
+        file = createResponseFile(pathname, statusCode);
     } else if (statusCode === 200) statusCode = cachePolicy.status;
 
     let src = statusCode === 304 ? null : file?.src || "";
-    if (statusCode !== 304 && file && file.src == null) {
-        const result = await activeCrud.send({
+    if (statusCode !== 304 && file?.uuid && file.src == null) {
+        const result = await activeDb.execute({
             method: "object.read", host: hostname, array: file.array,
-            object: { _id: file._id }, organization_id: organizationId
+            object: { uuid: file.uuid }, organization_id: organizationId
         });
-        src = result?.[file.name] || "";
+        const payload = result?.object?.find(item => String(item.uuid) === String(file.uuid));
+        src = payload?.src || "";
     }
     if (statusCode === 200 && !src) {
         statusCode = 404;
-        const missing = await getDefaultFile({ fileName: "/404.html", hostname, organizationId, crud: activeCrud });
-        file = missing?.object?.[0];
-        src = file?.src || "";
+        file = createResponseFile(pathname, statusCode);
+        src = file.src;
     }
     if (statusCode >= 400) cachePolicy = { ...cachePolicy, cacheControl: "no-store", status: statusCode };
     if (!recursive || statusCode !== 304) session?.policies?.push(cachePolicy);
@@ -328,118 +302,16 @@ async function resolveFile({ pathname, hostname, organizationId, crud, session, 
     return { file, src, statusCode, resolvedPathname: pathname, cachePolicy };
 }
 
-/**
- * Specifically resolves, tracks, and mirrors system fallbacks from global scopes.
- * @private
- * @environment server
- */
-async function getDefaultFile({ fileName, hostname, organizationId, crud }) {
-    const activeCrud = crud || (server ? server.crud : null);
-    const queryData = {
-        method: "object.read",
-        ...(fileServerConfig.storage ? { storage: fileServerConfig.storage } : {}),
-        host: hostname,
-        array: "files",
-        organization_id: organizationId,
-        filter: {
-            query: {
-                host: { $in: [hostname, "*"] },
-                pathname: fileName
-            },
-            limit: 1
-        }
+function createResponseFile(pathname, statusCode) {
+    const missing = statusCode === 404;
+    const message = missing ? `File not found: ${pathname}` : `Access denied: ${pathname}`;
+    return {
+        pathname,
+        name: pathname.split("/").pop() || pathname,
+        src: message,
+        "content-type": "text/plain; charset=utf-8",
+        headers: { "cache-control": "no-store" }
     };
-
-    let defaultFile;
-    if (fileName !== "/hostNotFound.html" && organizationId) {
-        defaultFile = await activeCrud.send(queryData);
-    }
-
-    if (defaultFile?.object?.[0]?.src) {
-        return defaultFile;
-    }
-
-    // Search global scope platform database
-    queryData.filter.query.host.$in = ["*"];
-    queryData.organization_id = process.env.organization_id;
-
-    if (fileName.startsWith("/admin")) {
-        queryData.filter.query.pathname = "/superadmin" + fileName.replace("/admin", "");
-    }
-
-    defaultFile = await activeCrud.send(queryData);
-
-    if (fileName !== "/hostNotFound.html" && organizationId) {
-        process.emit("usage", {
-            type: "egress",
-            data: queryData,
-            organization_id: organizationId
-        });
-
-        process.emit("usage", {
-            type: "ingress",
-            data: defaultFile,
-            organization_id: organizationId
-        });
-    }
-
-    if (defaultFile?.object?.[0]?.src) {
-        if (fileName.startsWith("/admin")) {
-            defaultFile.object[0].directory = "admin";
-            defaultFile.object[0].path = "/admin" + defaultFile.object[0].path.replace("/superadmin", "");
-            defaultFile.object[0].pathname = fileName;
-        }
-
-        if (organizationId) {
-            // Save local cloned copy inside this organization's database
-            await activeCrud.send({
-                method: "object.create",
-                host: hostname,
-                array: "files",
-                object: defaultFile.object[0],
-                organization_id: organizationId
-            });
-        }
-
-        return defaultFile;
-    }
-
-    // Hard fallback definitions in case DB collections are empty
-    const structuralFallback = { object: [{ src: "" }] };
-    switch (fileName) {
-        case "/403.html":
-            structuralFallback.object[0].src = `Access not allowed for ${organizationId}`;
-            break;
-        case "/404.html":
-            structuralFallback.object[0].src = `File could not be found for ${organizationId}`;
-            break;
-        case "/balanceFalse.html":
-            structuralFallback.object[0].src = "This organization's account balance has fallen below 0: ";
-            break;
-        case "/hostNotFound.html":
-            structuralFallback.object[0].src = `An organization could not be found using the host: ${hostname} in platformDB: ${process.env.organization_id}`;
-            break;
-    }
-    return structuralFallback;
-}
-
-/**
- * Calculates a directory wildcard path pattern representation.
- * @private
- * @environment server
- */
-function getWildcardPath(pathname) {
-    const lastIndex = pathname.lastIndexOf("/");
-    const wildcardPath = pathname.substring(0, lastIndex + 1);
-    const wildcardName = pathname.substring(lastIndex + 1);
-
-    if (wildcardName.includes(".")) {
-        const fileLastIndex = wildcardName.lastIndexOf(".");
-        const fileExtension = wildcardName.substring(fileLastIndex);
-        return wildcardPath + "*" + fileExtension;
-    } else {
-        return wildcardPath + "*/index.html";
-    }
 }
 
 /**
@@ -522,8 +394,8 @@ function parseLanguage(pathname, headers) {
  * @private
  * @environment server
  */
-async function normalizeSrc({ src, contentType, pathname, file, organization, urlObject, langRegion, lang, theme, state, session, crud }) {
-    const activeCrud = crud || (server ? server.crud : null);
+async function normalizeSrc({ src, contentType, pathname, file, organization, urlObject, langRegion, lang, theme, state, session, db }) {
+    const activeDb = db || (server ? server.db : null);
     const isBase64Only = (s) =>
         typeof s === "string" && s.length > 0 && /^[A-Za-z0-9+/=\-_]+$/.test(s.replace(/\s+/g, '')) && s.replace(/\s+/g, '').length % 4 === 0;
 
@@ -602,10 +474,10 @@ async function normalizeSrc({ src, contentType, pathname, file, organization, ur
             const resolved = await resolveFile({
                 pathname: nestedPathname,
                 hostname: urlObject.hostname,
-                organizationId: organization._id,
+                organizationId: organization.uuid,
                 session,
                 recursive: true,
-                crud: activeCrud
+                db: activeDb
             });
             return resolved?.file || null;
         };
@@ -619,7 +491,7 @@ async function normalizeSrc({ src, contentType, pathname, file, organization, ur
             theme,
             state,
             resolveFile: recursiveResolve,
-            crud: activeCrud
+            db: activeDb
         });
     }
 
@@ -637,7 +509,7 @@ async function normalizeSrc({ src, contentType, pathname, file, organization, ur
  * @private
  * @environment server
  */
-async function sendResponse({ res, src, statusCode, headers, file, organizationId, crud, organizationCacheControl, cachePolicies }) {
+async function sendResponse({ res, src, statusCode, headers, file, organizationId, db, organizationCacheControl, cachePolicies }) {
     try {
         const responseHeaders = { ...headers };
         const getHeaderKey = (name) => Object.keys(responseHeaders)

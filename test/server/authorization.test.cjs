@@ -7,16 +7,16 @@ const source=fs.readFileSync(require.resolve('../../src/server/index.js'),'utf8'
 function setup({file,permission=true,allowed}={}){
  let checks=0,decodes=0;
  const server={authenticate:{decodeToken:async token=>{decodes++;assert.equal(token,'token');return {user_id:'user',expires:Date.now()+60000};}},authorize:{check:async request=>{checks++;request.filter.query.owner='user';return permission===true?{authorized:request}:permission;}}};
- const crud={send:async request=>{
+ const db={execute:async request=>{
   if(request.filter.query.pathname)return {object:file?[file]:[]};
   assert.equal(request.filter.query.owner,'user');return {object:allowed===undefined?[file]:allowed};
  }};
  const code=source.slice(source.indexOf('async function createRequestSession'),source.indexOf('/**\n * Main entry'))+'\n'+source.slice(source.indexOf('async function resolveFile('),source.indexOf('/**\n * Specifically resolves'));
  const api=vm.runInNewContext(code+'\n({createRequestSession,resolveFile})',{server,getCachePolicy,Date,decodeURIComponent,getWildcardPath:()=>'/test/*.html',getDefaultFile:async({fileName})=>({object:[{src:fileName,headers:{'cache-control':'public'}}]})});
- return {...api,crud,counts:()=>({checks,decodes})};
+ return {...api,db,counts:()=>({checks,decodes})};
 }
 const session={user_id:'user',expires:Date.now()+60000,policies:[]};
-function resolve(api,extra={}){return api.resolveFile({pathname:'/test/file.html',hostname:'dev.test',organizationId:'org',crud:api.crud,...extra});}
+function resolve(api,extra={}){return api.resolveFile({pathname:'/test/file.html',hostname:'dev.test',organizationId:'org',db:api.db,...extra});}
 test('one decoded session is reused for direct and recursive files',async()=>{
  const api=setup({file:{_id:'file',src:'content',headers:{'cache-control':'must-revalidate'}}});
  const session=await api.createRequestSession({headers:{authorization:'Bearer token'}},'org','dev.test');
