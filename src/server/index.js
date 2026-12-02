@@ -50,10 +50,10 @@ async function loadConfig() {
     const sysConfig = await config.get('fileServer');
 
     let dbConfig = null;
-    if (server && server.organization_id) {
+    if (server && server.organizationId) {
         dbConfig = await config.query({
             type: 'fileServer',
-            organization_id: server.organization_id,
+            organizationId: server.organizationId,
             server: server.host,
             cluster: server.cluster_id
         });
@@ -85,10 +85,10 @@ async function createRequestSession(req, organizationId, hostname) {
     if (token && server?.authenticate) {
         try {
             const decoded = await server.authenticate.decodeToken(token, organizationId, undefined, hostname);
-            if (decoded?.user_id && decoded.expires > Date.now()) session = decoded;
+            if (decoded?.userId && decoded.expires > Date.now()) session = decoded;
         } catch { /* Invalid sessions remain anonymous. */ }
     }
-    return { user_id: session.user_id || null, expires: session.expires || null, policies: [] };
+    return { userId: session.userId || null, expires: session.expires || null, policies: [] };
 }
 
 /**
@@ -249,7 +249,7 @@ async function resolveFile({ pathname, hostname, organizationId, db, session, re
         method: "db.object.read",
         host: hostname,
         array: "files",
-        organization_id: organizationId,
+        organizationId: organizationId,
         filter: {
             query: {
                 host: { $in: [hostname, "*"] },
@@ -265,15 +265,15 @@ async function resolveFile({ pathname, hostname, organizationId, db, session, re
 
     let cachePolicy = getCachePolicy(file, { headers: request?.headers, method: request?.method, recursive });
     if (statusCode === 200 && cachePolicy.policy !== "public") {
-        if (!file?.uuid || !session?.user_id || session.expires <= Date.now()) {
+        if (!file?.uuid || !session?.userId || session.expires <= Date.now()) {
             statusCode = 403;
         } else if (cachePolicy.policy === "authorize") {
             const authorizationRequest = {
                 method: "db.object.read", host: hostname, array: "files",
-                organization_id: organizationId,
+                organizationId: organizationId,
                 filter: { query: { uuid: file.uuid }, limit: 1 }
             };
-            const permission = await server?.authorize?.check(authorizationRequest, session.user_id);
+            const permission = await server?.authorize?.check(authorizationRequest, session.userId);
             if (!permission || permission.error || (permission !== true && !permission.authorized)) statusCode = 403;
             else {
                 const result = await activeDb.execute(permission === true ? authorizationRequest : permission.authorized);
@@ -293,7 +293,7 @@ async function resolveFile({ pathname, hostname, organizationId, db, session, re
     if (statusCode !== 304 && file?.uuid && file.src == null) {
         const result = await activeDb.execute({
             method: "db.object.read", host: hostname, array: file.array,
-            object: { uuid: file.uuid }, organization_id: organizationId
+            object: { uuid: file.uuid }, organizationId: organizationId
         });
         const payload = result?.object?.find(item => String(item.uuid) === String(file.uuid));
         src = payload?.src || "";
@@ -572,7 +572,7 @@ async function sendResponse({ res, src, statusCode, headers, file, organizationI
             process.emit("usage", {
                 type: "egress",
                 data: src,
-                organization_id: organizationId
+                organizationId: organizationId
             });
         }
         res.writeHead(statusCode, responseHeaders);

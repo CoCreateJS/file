@@ -36,8 +36,8 @@ async function safeImport(filePath, timeoutMs = 5000) {
 async function loadConfig(configPath) {
     let config = await Config.prompt(
         {
-            organization_id: {
-                prompt: "Enter your organization_id: "
+            organizationId: {
+                prompt: "Enter your organizationId: "
             },
             host: {
                 prompt: "Enter the host: "
@@ -67,7 +67,7 @@ async function loadConfig(configPath) {
     );
 
     if (
-        !config.organization_id ||
+        !config.organizationId ||
         (!config.apikey && (!config.password || !config.email))
     ) {
         console.log("One or more required config params could not be found");
@@ -648,7 +648,7 @@ export async function download(CoCreateConfig, configPath, match, options) {
         return [];
     }
 
-    if (!config || !config.organization_id) {
+    if (!config || !config.organizationId) {
         console.log('Failed to load auth config for download.');
         return [];
     }
@@ -681,7 +681,7 @@ export async function download(CoCreateConfig, configPath, match, options) {
             ...config,
             method: 'db.object.read',
             array: 'files',
-            organization_id: config.organization_id,
+            organizationId: config.organizationId,
             filter: {
                 query,
                 sort: [
@@ -739,7 +739,7 @@ export async function deleteFiles(CoCreateConfig, configPath, match, options) {
         return null;
     }
 
-    if (!config || !config.organization_id) {
+    if (!config || !config.organizationId) {
         console.log('Failed to load auth config for delete.');
         return null;
     }
@@ -768,7 +768,7 @@ export async function deleteFiles(CoCreateConfig, configPath, match, options) {
             }
         },
         ...config,
-        organization_id: config.organization_id
+        organizationId: config.organizationId
     };
 
     let response = null;
