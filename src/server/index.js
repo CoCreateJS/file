@@ -23,7 +23,6 @@
 
 import * as render from '@cocreate/render/server';
 import * as sitemap from '@cocreate/sitemap';
-import config from '@cocreate/config';
 import { getCachePolicy, getLastModified, responseCacheControl } from './cachePolicy.js';
 import { decodeContent, getContentType } from '@cocreate/utils/file';
 import { dotNotationToObject } from '@cocreate/utils';
@@ -39,7 +38,7 @@ let fileServerConfig = {
 };
 
 /**
- * Loads file server configuration using @cocreate/config and queries database overrides
+ * Loads file server configuration using the server Config API and queries database overrides
  * for 'fileServer' configurations.
  *
  * @returns {Promise<Object>} Resolved configuration object
@@ -47,16 +46,11 @@ let fileServerConfig = {
  * @environment server
  */
 async function loadConfig() {
-    const sysConfig = await config.get('fileServer');
+    const sysConfig = await server.config.get('fileServer');
 
     let dbConfig = null;
     if (server && server.organizationId) {
-        dbConfig = await config.query({
-            type: 'fileServer',
-            organizationId: server.organizationId,
-            server: server.host,
-            cluster: server.cluster_id
-        });
+        dbConfig = await server.config.query('fileServer');
     }
 
     if (sysConfig) {
