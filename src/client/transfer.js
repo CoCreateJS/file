@@ -57,7 +57,7 @@ export function createTransfer({ getDataObject, getFiles, queryElements, send, d
             const values = [];
             let index = 0;
             do {
-                const request = { ...scope(data), type, method: `${type}.read` };
+                const request = { ...scope(data), type, execute: `db.${type}.read` };
                 if (data[type] !== undefined) request[type] = data[type];
                 if (filter) request.filter = { ...filter, index, limit: 500 };
                 const response = await send(request);
@@ -100,7 +100,7 @@ export function createTransfer({ getDataObject, getFiles, queryElements, send, d
                 throw new Error('Import requires a destination array.');
             for (const record of records(bundle ? entry[type] : entry)) {
                 const update = type === 'object' && Boolean(record._id);
-                requests.push({ ...target, type, method: `${type}.${update ? 'update' : 'create'}`,
+                requests.push({ ...target, type, execute: `db.${type}.${update ? 'update' : 'create'}`,
                     ...(update ? { upsert: true } : {}), [type]: record });
             }
         }

@@ -76,7 +76,7 @@ async function loadConfig(configPath) {
 
     if (config.email && config.password) {
         let request = {
-            method: "signIn",
+            execute: "signIn",
             array: "users",
             filter: {
                 query: {
@@ -588,12 +588,12 @@ export default async function file(
             }
             const update = Boolean(data.object?.uuid || data.object?._id || data.filter);
             const request = {
-                method: update ? "db.object.update" : "db.object.create",
+                execute: update ? "db.object.update" : "db.object.create",
                 ...(update && { upsert: true }),
                 ...config,
                 ...data
             };
-            const batch = request.method === "db.object.update" && request.upsert === true && !request.filter &&
+            const batch = request.execute === "db.object.update" && request.upsert === true && !request.filter &&
                 Array.isArray(request.object) && request.object.length > 1 &&
                 request.object.every(record => record?.uuid || record?._id);
             const objects = batch ? request.object : [request.object];
@@ -679,7 +679,7 @@ export async function download(CoCreateConfig, configPath, match, options) {
     while (true) {
         const request = {
             ...config,
-            method: 'db.object.read',
+            execute: 'db.object.read',
             array: 'files',
             organizationId: config.organizationId,
             filter: {
@@ -758,7 +758,7 @@ export async function deleteFiles(CoCreateConfig, configPath, match, options) {
     let pathname = pathArg.startsWith('/') ? pathArg : `/${pathArg}`;
 
     let filter = {
-        method: 'db.object.delete',
+        execute: 'db.object.delete',
         array: 'files',
         filter: {
             query: {

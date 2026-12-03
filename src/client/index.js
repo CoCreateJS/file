@@ -850,7 +850,7 @@ async function upload(element, data) {
 			let key = input.getAttribute("key");
 
 			Data.broadcastClient = false;
-			Data.method = "db.object.update";
+			Data.execute = "db.object.update";
 			if (!Data.array) Data.array = "files";
 
 			let path = input.getAttribute("path");
@@ -1174,7 +1174,7 @@ async function importURL(action) {
 		await getCustomData(file);
 
 		let data = await Crud.socket.send({
-			method: "importUrl",
+			execute: "importUrl",
 			file,
 			broadcast: false,
 			broadcastClient: false
