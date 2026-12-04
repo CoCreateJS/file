@@ -26,7 +26,6 @@ import { toCSV } from "./csv.js";
 import { createTransfer, getRawExport } from "./transfer.js";
 
 import Observer from "@cocreate/observer";
-import { crudClient as Crud } from '@cocreate/crud/client';
 import Elements from "@cocreate/elements";
 import Actions from "@cocreate/actions";
 import { render } from "@cocreate/render";
@@ -1014,7 +1013,7 @@ async function upload(element, data) {
 
 				//     playlist.segments[j].src = segments[j].pathname
 				//     Data.filter.query.pathname = segments[j].pathname
-				//     Crud.send({
+				//     window.CoCreate.db.execute({
 				//         ...Data,
 				//         object: segments[j],
 				//         upsert: true
@@ -1037,7 +1036,7 @@ async function upload(element, data) {
 
 				// delete Data.object.input
 				// Data.filter.query.pathname = files[i].pathname
-				// let response = await Crud.send({
+				// let response = await window.CoCreate.db.execute({
 				//     ...Data,
 				//     upsert: true
 				// });
@@ -1064,7 +1063,7 @@ const transfer = createTransfer({
     getDataObject: element => Elements.getDataObject(element),
     getFiles,
     queryElements,
-    send: data => Crud.send(data),
+    send: data => window.CoCreate.db.execute(data),
     download: exportFile
 });
 
@@ -1173,7 +1172,7 @@ async function importURL(action) {
 
 		await getCustomData(file);
 
-		let data = await Crud.socket.send({
+		let data = await window.CoCreate.socket.send({
 			execute: "importUrl",
 			file,
 			broadcast: false,

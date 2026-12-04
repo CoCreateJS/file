@@ -1,4 +1,4 @@
-import { crudClient as crud } from '@cocreate/crud/client';
+import { SocketClient as socket } from '@cocreate/socket';
 import { encodeContent, decodeContent, getContentType } from "@cocreate/utils/file";
 import Config from "@cocreate/config";
 import fs from "fs";
@@ -87,7 +87,7 @@ async function loadConfig(configPath) {
             ...config
         };
 
-        let response = await crud.send(request);
+        let response = await socket.send(request);
         let { success } = response || {};
 
         if (success) {
@@ -599,7 +599,7 @@ export default async function file(
             const objects = batch ? request.object : [request.object];
             let response;
             for (const object of objects) {
-                response = await crud.send({ ...request, ...(object !== undefined && { object }) });
+                response = await socket.send({ ...request, ...(object !== undefined && { object }) });
                 if (!response || response.success === false || response.error) {
                     failed++;
                     return response;
@@ -693,7 +693,7 @@ export async function download(CoCreateConfig, configPath, match, options) {
             }
         };
 
-        const response = await crud.send(request);
+        const response = await socket.send(request);
         const objects = response && Array.isArray(response.object)
             ? response.object
             : [];
@@ -775,7 +775,7 @@ export async function deleteFiles(CoCreateConfig, configPath, match, options) {
     try {
         if (!options || options.confirm !== false) {
             console.log(`Deleting objects from ${pathname}`);
-            response = await crud.send(filter);
+            response = await socket.send(filter);
         }
     } catch (err) {
         console.error("Delete files error:", err);
