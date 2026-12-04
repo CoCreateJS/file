@@ -1,6 +1,6 @@
 {
   "name": "@cocreate/file",
-  "version": "2.0.2",
+  "version": "3.0.0",
   "description": "File APIs for the browser, Node.js file synchronization, and server-side file delivery.",
   "keywords": [
     "file-uploader",
