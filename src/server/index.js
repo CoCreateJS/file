@@ -64,7 +64,9 @@ async function loadConfig() {
     return fileServerConfig;
 }
 
-async function createRequestSession(req, organizationId, hostname) {
+async function createRequestSession(req, organizationId, hostname, userId, clientId) {
+    userId ??= req.headers["x-cocreate-user-id"];
+    clientId ??= req.headers["x-cocreate-client-id"];
     const authorization = req.headers.authorization;
     let token = typeof authorization === "string"
         ? authorization.match(/^Bearer\s+(.+)$/i)?.[1] : null;
@@ -78,11 +80,10 @@ async function createRequestSession(req, organizationId, hostname) {
     let session = {};
     if (token && server?.authenticate) {
         try {
-            const decoded = await server.authenticate.decodeToken(token, organizationId, undefined, hostname);
-            if (decoded?.userId && decoded.expires > Date.now()) session = decoded;
+            session = await server.authenticate.read({ organizationId, host: hostname, userId, clientId, token });
         } catch { /* Invalid sessions remain anonymous. */ }
     }
-    return { userId: session.userId || null, expires: session.expires || null, policies: [] };
+    return { userId: session.userId || null, expires: session.expires ? Date.parse(session.expires) : null, policies: [] };
 }
 
 /**
@@ -133,7 +134,9 @@ async function send(req, res) {
             return;
         }
 
-        const session = await createRequestSession(req, organization.uuid, hostname);
+        const session = await createRequestSession(req, organization.uuid, hostname,
+            urlObject.searchParams.get("userId") || req.headers["x-cocreate-user-id"],
+            urlObject.searchParams.get("clientId") || req.headers["x-cocreate-client-id"]);
         const organizationId = organization.uuid;
         const hostScope = Array.isArray(organization.host)
             ? organization.host.find(entry => typeof entry?.name === "string" &&

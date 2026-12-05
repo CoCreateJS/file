@@ -68,7 +68,7 @@
     "@cocreate/config": "^2.0.2",
     "@cocreate/render": "^2.0.2",
     "@cocreate/sitemap": "^2.0.2",
-    "@cocreate/socket": "^3.0.1",
+    "@cocreate/socket": "^4.0.0",
     "@cocreate/utils": "^2.0.3"
   },
   "devDependencies": {
