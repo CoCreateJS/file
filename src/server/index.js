@@ -77,13 +77,13 @@ async function createRequestSession(req, organizationId, hostname, userId, clien
             try { token = decodeURIComponent(cookie.slice(6)); } catch { /* Invalid cookie. */ }
         }
     }
-    let session = {};
-    if (token && server?.authenticate) {
+    const payload = { organizationId, host: hostname, userId, clientId };
+    if (token && server?.authenticate?.execute) {
         try {
-            session = await server.authenticate.read({ organizationId, host: hostname, userId, clientId, token });
-        } catch { /* Invalid sessions remain anonymous. */ }
-    }
-    return { userId: session.userId || null, expires: session.expires ? Date.parse(session.expires) : null, policies: [] };
+            await server.authenticate.execute(payload, token);
+        } catch { delete payload.userId; /* Invalid sessions remain anonymous. */ }
+    } else delete payload.userId;
+    return { userId: payload.userId || null, policies: [] };
 }
 
 /**
@@ -262,7 +262,7 @@ async function resolveFile({ pathname, hostname, organizationId, db, session, re
 
     let cachePolicy = getCachePolicy(file, { headers: request?.headers, method: request?.method, recursive });
     if (statusCode === 200 && cachePolicy.policy !== "public") {
-        if (!file?.uuid || !session?.userId || session.expires <= Date.now()) {
+        if (!file?.uuid || !session?.userId) {
             statusCode = 403;
         } else if (cachePolicy.policy === "authorize") {
             const authorizationRequest = {
