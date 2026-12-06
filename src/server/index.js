@@ -95,14 +95,36 @@ async function createRequestSession(req, organizationId, hostname, userId, clien
  * @private
  * @environment server
  */
-async function send(req, res) {
+async function send(req, res, requestContext = {}) {
     try {
         const activeDb = server ? server.db : null;
 
         // Parse the URL structure internally from the incoming request
         const urlObject = new URL(`http://${req.headers.host || 'localhost'}${req.url}`);
         const hostname = urlObject.hostname;
-        let pathname = urlObject.pathname;
+        let pathname = requestContext.pathname || urlObject.pathname;
+        requestContext = {
+            ...requestContext,
+            pathname,
+            method: requestContext.method || req.method,
+            headers: requestContext.headers || req.headers,
+            query: requestContext.query || Object.fromEntries(urlObject.searchParams),
+            searchParams: requestContext.searchParams || urlObject.searchParams,
+            payload: requestContext.payload ?? req.body ?? req.payload,
+            rawBody: requestContext.rawBody ?? req.rawBody
+        };
+
+        // Protocol handlers are dispatched by File Server so all named paths
+        // enter through the database-backed file request boundary.
+        if (server?.oauth?.isReservedPath(pathname)) {
+            return server.oauth.handleRequest(req, res, requestContext);
+        }
+        if (server?.mcp?.path === pathname && typeof server.mcp.handle === 'function') {
+            return server.mcp.handle(req, res, requestContext);
+        }
+        if (pathname.startsWith('/webhooks/')) {
+            return server?.api?.webhook?.(req, res, requestContext);
+        }
 
         // Resolve the organization through DB
         let organization = null;
@@ -167,7 +189,7 @@ async function send(req, res) {
             organizationId,
             db: activeDb,
             session,
-            request: req
+            request: requestContext
         });
 
         if (statusCode === 304) {
