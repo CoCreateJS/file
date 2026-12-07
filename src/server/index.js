@@ -65,17 +65,20 @@ async function loadConfig() {
 }
 
 async function createRequestSession(req, organizationId, hostname, userId, clientId) {
-    userId ??= req.headers["x-cocreate-user-id"];
-    clientId ??= req.headers["x-cocreate-client-id"];
+    const cookies = (req.headers.cookie || "").split(";").map(value => value.trim());
+    const readCookie = name => {
+        const cookie = cookies.find(value => value.startsWith(`${name}=`));
+        if (!cookie) return null;
+        try { return decodeURIComponent(cookie.slice(name.length + 1)); } catch { return null; }
+    };
+
+    userId ??= readCookie("userId") ?? req.headers["x-cocreate-user-id"];
+    clientId ??= readCookie("clientId") ?? req.headers["x-cocreate-client-id"];
     const authorization = req.headers.authorization;
     let token = typeof authorization === "string"
         ? authorization.match(/^Bearer\s+(.+)$/i)?.[1] : null;
     if (!token) {
-        const cookie = (req.headers.cookie || "").split(";")
-            .map(value => value.trim()).find(value => value.startsWith("token="));
-        if (cookie) {
-            try { token = decodeURIComponent(cookie.slice(6)); } catch { /* Invalid cookie. */ }
-        }
+        token = readCookie("token");
     }
     const payload = { organizationId, host: hostname, userId, clientId };
     if (token && server?.authenticate?.execute) {
@@ -289,13 +292,18 @@ async function resolveFile({ pathname, hostname, organizationId, db, session, re
         } else if (cachePolicy.policy === "authorize") {
             const authorizationRequest = {
                 execute: "db.object.read", host: hostname, array: "files",
-                organizationId: organizationId,
+                organizationId: organizationId, userId: session.userId,
                 filter: { query: { uuid: file.uuid }, limit: 1 }
             };
-            const permission = await server?.authorize?.check(authorizationRequest, session.userId);
-            if (!permission || permission.error || (permission !== true && !permission.authorized)) statusCode = 403;
+            let permission;
+            try {
+                permission = await server?.authorize?.request(authorizationRequest);
+            } catch {
+                permission = null;
+            }
+            if (!permission || permission.authorize !== true) statusCode = 403;
             else {
-                const result = await activeDb.execute(permission === true ? authorizationRequest : permission.authorized);
+                const result = await activeDb.execute(permission);
                 const allowed = !result?.error && result?.object?.find(item => String(item.uuid) === String(file.uuid));
                 // A projection that excludes content must not trigger an unrestricted second read.
                 if (!allowed || allowed.src == null) statusCode = 403;
