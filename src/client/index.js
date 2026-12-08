@@ -28,7 +28,7 @@ import { createTransfer, getRawExport } from "./transfer.js";
 import Observer from "@cocreate/observer";
 import Elements from "@cocreate/elements";
 import Actions from "@cocreate/actions";
-import { render } from "@cocreate/render";
+import "@cocreate/render";
 import { queryElements } from "@cocreate/utils";
 import { encodeContent, decodeContent, getContentType } from "@cocreate/utils/file";
 import { setValue } from "@cocreate/element-prototype";
@@ -47,6 +47,15 @@ const dropControllers = new Set();
 let dropTargetObserver;
 const fileForAttribute = "file-for";
 const fileForControllers = new WeakMap();
+
+function renderTemplates(templates, data) {
+	for (const template of templates) template.render?.(data);
+}
+
+function renderQuery(source, data) {
+	const templates = queryElements({ element: source, prefix: "render" });
+	renderTemplates(templates, data);
+}
 
 /**
  * Initializes file elements. If no parameter is provided, it queries and initializes all elements with type="file".
@@ -389,12 +398,10 @@ function applyFileFor(element) {
 			!element.hasAttribute("render-clone")
 		) {
 			const selected = inputs.get(controller);
-			render({
-				source: controller,
-				element: [element],
-				data: selected ? getRenderableFiles(selected.values()) : [],
-				key: "object"
-			});
+			renderTemplates(
+				[element],
+				selected ? getRenderableFiles(selected.values()) : []
+			);
 		}
 	} else {
 		fileForControllers.delete(element);
@@ -408,12 +415,7 @@ function applyFileFor(element) {
 			!element.hasAttribute("render-query") &&
 			!element.hasAttribute("render-clone")
 		) {
-			render({
-				source: previousController,
-				element: [element],
-				data: [],
-				key: "object"
-			});
+			renderTemplates([element], []);
 		}
 	}
 
@@ -716,11 +718,7 @@ function setFiles(element, files) {
 
 	inputs.set(element, selected);
 	if (element.renderValue)
-		render({
-			source: element,
-			data: getRenderableFiles(selected.values()),
-			key: "object"
-		});
+		renderQuery(element, getRenderableFiles(selected.values()));
 
 	const renderTargets = getFileForElements(element).filter(
 		(target) =>
@@ -729,12 +727,7 @@ function setFiles(element, files) {
 			!target.hasAttribute("render-clone")
 	);
 	if (renderTargets.length) {
-		render({
-			source: element,
-			element: renderTargets,
-			data: getRenderableFiles(selected.values()),
-			key: "object"
-		});
+		renderTemplates(renderTargets, getRenderableFiles(selected.values()));
 	}
 }
 
