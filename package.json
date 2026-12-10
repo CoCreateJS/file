@@ -62,15 +62,15 @@
     "./server": "./src/server/index.js"
   },
   "dependencies": {
-    "@cocreate/actions": "^2.0.2",
-    "@cocreate/config": "^2.0.2",
-    "@cocreate/render": "^2.0.2",
-    "@cocreate/sitemap": "^2.0.2",
+    "@cocreate/actions": "^3.0.0",
+    "@cocreate/config": "^3.0.0",
+    "@cocreate/render": "^3.0.0",
+    "@cocreate/sitemap": "^3.0.0",
     "@cocreate/socket": "^4.0.0",
-    "@cocreate/utils": "^2.0.3"
+    "@cocreate/utils": "^3.0.0"
   },
   "devDependencies": {
-    "@cocreate/webpack": "^2.0.2"
+    "@cocreate/webpack": "^3.0.0"
   },
   "allowScripts": {
     "@cocreate/actions@1.21.4": true,
