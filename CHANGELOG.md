@@ -1,3 +1,17 @@
+# [3.1.0](https://github.com/CoCreateJS/file/compare/v3.0.0...v3.1.0) (2026-12-10)
+
+
+### Bug Fixes
+
+* align server authorization context ([d0e1ac3](https://github.com/CoCreateJS/file/commit/d0e1ac3c339672deadbd37a3a5d5813072c213f8))
+* update dependencies and release automation ([1f8d13a](https://github.com/CoCreateJS/file/commit/1f8d13a0303f8073d4498d59e5b7684a537fba4d))
+
+
+### Features
+
+* pass HTTP request context to file server ([600937b](https://github.com/CoCreateJS/file/commit/600937b27d48df387b038355efec104b5e8bb860))
+* unify authentication session contract ([2343b03](https://github.com/CoCreateJS/file/commit/2343b0310cd6e9f68c1286197af947259c80369d))
+
 # [3.0.0](https://github.com/CoCreateJS/file/compare/v2.0.2...v3.0.0) (2026-12-04)
 
 

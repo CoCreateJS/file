@@ -1,6 +1,6 @@
 {
   "name": "@cocreate/file",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Composable file services for browser uploads, Node.js synchronization and server delivery. Resolves tenant-scoped pathname records and referenced content, applies access and cache policy, and dispatches supported webhook, MCP and OAuth routes using normalized request context.",
   "keywords": [
     "javascript",
