@@ -19,7 +19,7 @@ function fixture(t, send = async (data) => ({ object: [data.object] })) {
         t.mock.method(console, method, (...args) => logs.push(args.join(' ')));
     }
     t.mock.method(process, 'exit', (code) => exits.push(code));
-    const prompt = t.mock.method(Config, 'prompt', async () => ({ organizationId: 'test', apikey: 'test' }));
+    const prompt = t.mock.method(Config, 'prompt', async () => ({ organizationId: 'test', apiKey: 'test' }));
     const requests = t.mock.method(socket, 'send', send);
     const config = { directories: [{ entry: './src', object: {} }] };
     return { directory, configPath, logs, exits, requests, prompt, config };

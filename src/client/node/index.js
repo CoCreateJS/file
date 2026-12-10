@@ -43,11 +43,11 @@ async function loadConfig(configPath) {
                 prompt: "Enter the host: "
             },
             prompt: {
-                prompt: "Choose an authentication option: \n1.apikey\n2.Sign In\n",
+                prompt: "Choose an authentication option: \n1.apiKey\n2.Sign In\n",
                 choices: {
                     1: {
-                        apikey: {
-                            prompt: "Enter your apikey: "
+                        apiKey: {
+                            prompt: "Enter your apiKey: "
                         }
                     },
                     2: {
@@ -68,7 +68,7 @@ async function loadConfig(configPath) {
 
     if (
         !config.organizationId ||
-        (!config.apikey && (!config.password || !config.email))
+        (!config.apiKey && (!config.password || !config.email))
     ) {
         console.log("One or more required config params could not be found");
         throw new Error("Missing required configuration parameters");
