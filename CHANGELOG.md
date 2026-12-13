@@ -1,3 +1,10 @@
+## [3.1.1](https://github.com/CoCreateJS/file/compare/v3.1.0...v3.1.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* remove erroneous postinstall script from package.json ([3be9d1e](https://github.com/CoCreateJS/file/commit/3be9d1ecf0613203996a27e198e110966b4f73c4))
+
 # [3.1.0](https://github.com/CoCreateJS/file/compare/v3.0.0...v3.1.0) (2026-12-10)
 
 
