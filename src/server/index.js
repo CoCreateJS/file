@@ -301,9 +301,9 @@ async function resolveFile({ pathname, hostname, organizationId, db, session, re
             } catch {
                 permission = null;
             }
-            if (!permission || permission.authorize !== true) statusCode = 403;
+            if (permission !== true) statusCode = 403;
             else {
-                const result = await activeDb.execute(permission);
+                const result = await activeDb.execute(authorizationRequest);
                 const allowed = !result?.error && result?.object?.find(item => String(item.uuid) === String(file.uuid));
                 // A projection that excludes content must not trigger an unrestricted second read.
                 if (!allowed || allowed.src == null) statusCode = 403;
