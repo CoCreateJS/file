@@ -6,10 +6,10 @@ const {getCachePolicy}=require('../../src/server/cachePolicy.js');
 const source=fs.readFileSync(require.resolve('../../src/server/index.js'),'utf8').replace(/\r\n/g,'\n');
 function setup({file,permission=true,allowed}={}){
  let checks=0,reads=0;
- const server={authenticate:{execute:async(payload,token)=>{reads++;assert.equal(token,'token');assert.equal(payload.organizationId,'org');assert.equal(payload.host,'dev.test');assert.equal(payload.userId,'user');assert.equal(payload.clientId,'client');return payload;}},authorize:{check:async request=>{checks++;request.filter.query.owner='user';return permission===true?{authorized:request}:permission;}}};
+ const server={authenticate:{execute:async(payload,token)=>{reads++;assert.equal(token,'token');assert.equal(payload.organizationId,'org');assert.equal(payload.host,'dev.test');assert.equal(payload.userId,'user');assert.equal(payload.clientId,'client');return payload;}},authorize:{request:async()=>{checks++;return permission;}}};
  const db={execute:async request=>{
   if(request.filter.query.pathname)return {object:file?[file]:[]};
-  assert.equal(request.filter.query.owner,'user');return {object:allowed===undefined?[file]:allowed};
+  assert.equal(request.filter.query.uuid,file.uuid);return {object:allowed===undefined?[file]:allowed};
  }};
  file = file && { uuid: 'file', ...file };
  const code=source.slice(source.indexOf('async function createRequestSession'),source.indexOf('/**\n * Main entry'))+'\n'+source.slice(source.indexOf('async function resolveFile('),source.indexOf('export async function init('));

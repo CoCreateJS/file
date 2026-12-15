@@ -64,17 +64,17 @@ async function loadConfig() {
     return fileServerConfig;
 }
 
-async function createRequestSession(req, organizationId, hostname, userId, clientId) {
-    const cookies = (req.headers.cookie || "").split(";").map(value => value.trim());
+async function createRequestSession(request, organizationId, hostname, userId, clientId) {
+    const cookies = (request.headers.cookie || "").split(";").map(value => value.trim());
     const readCookie = name => {
         const cookie = cookies.find(value => value.startsWith(`${name}=`));
         if (!cookie) return null;
         try { return decodeURIComponent(cookie.slice(name.length + 1)); } catch { return null; }
     };
 
-    userId ??= readCookie("userId") ?? req.headers["x-cocreate-user-id"];
-    clientId ??= readCookie("clientId") ?? req.headers["x-cocreate-client-id"];
-    const authorization = req.headers.authorization;
+    userId ??= readCookie("userId") ?? request.headers["x-cocreate-user-id"];
+    clientId ??= readCookie("clientId") ?? request.headers["x-cocreate-client-id"];
+    const authorization = request.headers.authorization;
     let token = typeof authorization === "string"
         ? authorization.match(/^Bearer\s+(.+)$/i)?.[1] : null;
     if (!token) {
@@ -91,42 +91,31 @@ async function createRequestSession(req, organizationId, hostname, userId, clien
 
 /**
  * Main entry point for the CoCreate File System request handler.
- * Handles urlObject parsing, organization lookups, localization, theme detection, and rendering.
+ * Handles request URL routing, organization lookups, localization, theme detection, and rendering.
  *
- * @param {Object} req - Native Node HTTP request object
- * @param {Object} res - Native Node HTTP response object
+ * @param {Object} request - Native Node HTTP request object
+ * @param {Object} response - Native Node HTTP response object
+ * @param {URL} requestUrl - Native URL parsed by the HTTP boundary.
  * @private
  * @environment server
  */
-async function send(req, res, requestContext = {}) {
+async function send(request, response, requestUrl) {
     try {
         const activeDb = server ? server.db : null;
 
-        // Parse the URL structure internally from the incoming request
-        const urlObject = new URL(`http://${req.headers.host || 'localhost'}${req.url}`);
-        const hostname = urlObject.hostname;
-        let pathname = requestContext.pathname || urlObject.pathname;
-        requestContext = {
-            ...requestContext,
-            pathname,
-            method: requestContext.method || req.method,
-            headers: requestContext.headers || req.headers,
-            query: requestContext.query || Object.fromEntries(urlObject.searchParams),
-            searchParams: requestContext.searchParams || urlObject.searchParams,
-            payload: requestContext.payload ?? req.body ?? req.payload,
-            rawBody: requestContext.rawBody ?? req.rawBody
-        };
+        const hostname = requestUrl.hostname;
+        const pathname = requestUrl.pathname;
 
         // Protocol handlers are dispatched by File Server so all named paths
         // enter through the database-backed file request boundary.
         if (server?.oauth?.isReservedPath(pathname)) {
-            return server.oauth.handleRequest(req, res, requestContext);
+            return server.oauth.handleRequest(request, response, requestUrl);
         }
         if (server?.mcp?.path === pathname && typeof server.mcp.handle === 'function') {
-            return server.mcp.handle(req, res, requestContext);
+            return server.mcp.handle(request, response, requestUrl);
         }
         if (pathname.startsWith('/webhooks/')) {
-            return server?.api?.webhook?.(req, res, requestContext);
+            return server?.api?.webhook?.(request, response, requestUrl);
         }
 
         // Resolve the organization through DB
@@ -148,7 +137,7 @@ async function send(req, res, requestContext = {}) {
                 headers: { "cache-control": "no-store" }
             };
             sendResponse({
-                res,
+                response,
                 src,
                 statusCode: 404,
                 headers: { "Content-Type": file["content-type"] },
@@ -159,9 +148,9 @@ async function send(req, res, requestContext = {}) {
             return;
         }
 
-        const session = await createRequestSession(req, organization.uuid, hostname,
-            urlObject.searchParams.get("userId") || req.headers["x-cocreate-user-id"],
-            urlObject.searchParams.get("clientId") || req.headers["x-cocreate-client-id"]);
+        const session = await createRequestSession(request, organization.uuid, hostname,
+            requestUrl.searchParams.get("userId") || request.headers["x-cocreate-user-id"],
+            requestUrl.searchParams.get("clientId") || request.headers["x-cocreate-client-id"]);
         const organizationId = organization.uuid;
         const hostScope = Array.isArray(organization.host)
             ? organization.host.find(entry => typeof entry?.name === "string" &&
@@ -172,18 +161,18 @@ async function send(req, res, requestContext = {}) {
             scopeHeaders.storage = hostScope.storage;
         if (typeof hostScope?.database === "string" && hostScope.database.trim())
             scopeHeaders.database = hostScope.database;
-        for (const [name, value] of Object.entries(scopeHeaders)) res.setHeader(name, value);
-        res.setHeader("Access-Control-Allow-Origin", "*");
-        res.setHeader("Access-Control-Allow-Methods", "");
-        res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+        for (const [name, value] of Object.entries(scopeHeaders)) response.setHeader(name, value);
+        response.setHeader("Access-Control-Allow-Origin", "*");
+        response.setHeader("Access-Control-Allow-Methods", "");
+        response.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
 
         // 2. Trailing Slash Redirect
-        if (handleTrailingSlash(pathname, urlObject, res)) {
+        if (handleTrailingSlash(pathname, requestUrl, response)) {
             return; // Redirect occurred, execution halted
         }
 
         // 3. Theme Detection
-        const theme = fileServerConfig.enableThemeDetection ? detectTheme(req, res) : null;
+        const theme = fileServerConfig.enableThemeDetection ? detectTheme(request, response) : null;
 
         // 4. Resolve exact file resource and status code
         const { file, src, statusCode, resolvedPathname, cachePolicy } = await resolveFile({
@@ -192,18 +181,18 @@ async function send(req, res, requestContext = {}) {
             organizationId,
             db: activeDb,
             session,
-            request: requestContext
+            request
         });
 
         if (statusCode === 304) {
-            await sendResponse({ res, src: null, statusCode, file, organizationId,
+            await sendResponse({ response, src: null, statusCode, file, organizationId,
                 scopeHeaders, cachePolicies: session.policies });
             return;
         }
 
         // 5. Language Localization Matching
-        const { lang, langRegion } = parseLanguage(resolvedPathname, req?.headers);
-        const state = req?.headers?.["x-state"] || req?.headers?.state;
+        const { lang, langRegion } = parseLanguage(resolvedPathname, request?.headers);
+        const state = request?.headers?.["x-state"] || request?.headers?.state;
 
         const contentType = file?.["content-type"] || getContentType({
             value: src, pathname: resolvedPathname, fallback: "text/html"
@@ -216,7 +205,7 @@ async function send(req, res, requestContext = {}) {
             pathname: resolvedPathname,
             file,
             organization,
-            urlObject,
+            requestUrl,
             langRegion,
             lang,
             theme,
@@ -228,7 +217,7 @@ async function send(req, res, requestContext = {}) {
 
         // 7. Send final response
         sendResponse({
-            res,
+            response,
             src: finalSrc,
             statusCode,
             headers: { "Content-Type": contentType },
@@ -247,8 +236,8 @@ async function send(req, res, requestContext = {}) {
 
     } catch (error) {
         console.error("Critical error in FileSystem handler:", error);
-        res.writeHead(400, { "Content-Type": "text/plain" });
-        res.end("Invalid host format");
+        response.writeHead(400, { "Content-Type": "text/plain" });
+        response.end("Invalid host format");
     }
 }
 
@@ -354,9 +343,9 @@ function createResponseFile(pathname, statusCode) {
  * @private
  * @environment server
  */
-function detectTheme(req, res) {
+function detectTheme(request, response) {
     let theme;
-    const headers = req?.headers || {};
+    const headers = request?.headers || {};
     // Prefer the browser hint; custom headers provide a fallback for other clients.
     for (const name of [
         "sec-ch-prefers-color-scheme",
@@ -372,8 +361,8 @@ function detectTheme(req, res) {
             break;
         }
     }
-    if (theme && res) {
-        res.setHeader("X-Preferred-Color-Scheme", theme);
+    if (theme && response) {
+        response.setHeader("X-Preferred-Color-Scheme", theme);
     }
     return theme;
 }
@@ -383,13 +372,13 @@ function detectTheme(req, res) {
  * @private
  * @environment server
  */
-function handleTrailingSlash(pathname, urlObject, res) {
-    if (!pathname.endsWith("/") && !pathname.startsWith("/.well-known/acme-challenge")) {
+function handleTrailingSlash(pathname, requestUrl, response) {
+    if (!pathname.endsWith("/")) {
         const lastSegment = pathname.split("/").slice(-1)[0];
         if (!lastSegment.includes(".")) {
-            const search = urlObject.search || "";
-            res.writeHead(301, { Location: pathname + "/" + search });
-            res.end();
+            const search = requestUrl.search || "";
+            response.writeHead(301, { Location: pathname + "/" + search });
+            response.end();
             return true;
         }
     }
@@ -429,7 +418,7 @@ function parseLanguage(pathname, headers) {
  * @private
  * @environment server
  */
-async function normalizeSrc({ src, contentType, pathname, file, organization, urlObject, langRegion, lang, theme, state, session, db }) {
+async function normalizeSrc({ src, contentType, pathname, file, organization, requestUrl, langRegion, lang, theme, state, session, db }) {
     const activeDb = db || (server ? server.db : null);
     const isBase64Only = (s) =>
         typeof s === "string" && s.length > 0 && /^[A-Za-z0-9+/=\-_]+$/.test(s.replace(/\s+/g, '')) && s.replace(/\s+/g, '').length % 4 === 0;
@@ -508,7 +497,7 @@ async function normalizeSrc({ src, contentType, pathname, file, organization, ur
         const recursiveResolve = async (nestedPathname) => {
             const resolved = await resolveFile({
                 pathname: nestedPathname,
-                hostname: urlObject.hostname,
+                hostname: requestUrl.hostname,
                 organizationId: organization.uuid,
                 session,
                 recursive: true,
@@ -520,7 +509,7 @@ async function normalizeSrc({ src, contentType, pathname, file, organization, ur
         return await render.HTML({
             file,
             organization,
-            urlObject,
+            urlObject: requestUrl,
             langRegion,
             lang,
             theme,
@@ -533,7 +522,7 @@ async function normalizeSrc({ src, contentType, pathname, file, organization, ur
     // XML host replacement
     if ((contentType === "text/xml" || contentType === "application/xml") && typeof src === "string") {
         const protocol = "https://";
-        return src.replaceAll("{{$host}}", `${protocol}${urlObject.hostname}`);
+        return src.replaceAll("{{$host}}", `${protocol}${requestUrl.hostname}`);
     }
 
     return src;
@@ -544,7 +533,7 @@ async function normalizeSrc({ src, contentType, pathname, file, organization, ur
  * @private
  * @environment server
  */
-async function sendResponse({ res, src, statusCode, headers, file, organizationId, scopeHeaders, db, organizationCacheControl, cachePolicies }) {
+async function sendResponse({ response, src, statusCode, headers, file, organizationId, scopeHeaders, db, organizationCacheControl, cachePolicies }) {
     try {
         const responseHeaders = { ...headers };
         const getHeaderKey = (name) => Object.keys(responseHeaders)
@@ -602,8 +591,8 @@ async function sendResponse({ res, src, statusCode, headers, file, organizationI
                 organizationId: organizationId
             });
         }
-        res.writeHead(statusCode, responseHeaders);
-        res.end(statusCode === 304 ? undefined : src);
+        response.writeHead(statusCode, responseHeaders);
+        response.end(statusCode === 304 ? undefined : src);
     } catch (error) {
         console.error("Error finalizing response payload:", error);
     }

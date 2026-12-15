@@ -31,7 +31,9 @@ test('shared MIME lookup supplies inferred types and retains explicit HTTP param
             normalizeSrc: async args => { normalized = args; return args.src; },
             sendResponse: args => { sent = args; }
         });
-        await send({ url: pathname, headers: { host: 'example.test' } }, { setHeader() {} });
+        await send({ url: pathname, method: 'GET', headers: { host: 'example.test' } }, {
+            setHeader() {}, writeHead() {}, end() {}
+        }, new URL(pathname, 'https://example.test'));
         assert.equal(normalized.contentType, expectedType, pathname);
         assert.equal(sent.headers['Content-Type'], expectedHeader, pathname);
         assert.equal(sent.src, src);

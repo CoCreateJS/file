@@ -52,6 +52,7 @@ export default async (env, argv) => {
 			minimizer: [
 				new EsbuildPlugin({
 					target: "es2017",
+					minify: isProduction,
 					css: true
 				})
 			],

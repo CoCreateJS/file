@@ -28,7 +28,7 @@ test('directive values and partial names cannot grant public access',()=>{
 
 
 test('HTTP 304 requires matching validators and ETag takes precedence',()=>{
- const file={src:'file',modified:{on:'2026-09-22T12:00:00.123Z'},headers:{'cache-control':'public, immutable',ETag:'"v2"'}};
+ const file={src:'file',updated:{on:'2026-09-22T12:00:00.123Z'},headers:{'cache-control':'public, immutable',ETag:'"v2"'}};
  assert.equal(getCachePolicy(file).status,200);
  assert.equal(getCachePolicy(file,{headers:{'If-None-Match':'W/"v2"'}}).status,304);
  assert.equal(getCachePolicy(file,{headers:{'If-None-Match':'"v1"','If-Modified-Since':'2026-09-23T00:00:00Z'}}).status,200);
