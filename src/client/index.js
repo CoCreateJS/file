@@ -53,7 +53,7 @@ function renderTemplates(templates, data) {
 }
 
 function renderQuery(source, data) {
-	const templates = queryElements({ element: source, prefix: "render" });
+	const templates = queryElements({ element: source, prefix: "render-" });
 	renderTemplates(templates, data);
 }
 
@@ -143,7 +143,7 @@ function initDropTargets(input) {
 	dropControllers.add(input);
 	observeDropTargets();
 
-	const targets = queryElements({ element: input, prefix: "file-drop" });
+	const targets = queryElements({ element: input, prefix: "file-drop-" });
 	for (const target of targets) {
 		let controllers = dropTargets.get(target);
 		if (!controllers) {
@@ -804,7 +804,7 @@ async function save(element, action, data) {
 
 			let queryElements = queryElements({
 				element: element[i],
-				prefix: action
+				prefix: `${action}-`
 			});
 			if (queryElements.length) {
 				save(queryElements, action, data);
@@ -1043,7 +1043,7 @@ async function upload(element, data) {
 
 		let queriedElements = queryElements({
 			element: element[i],
-			prefix: "upload"
+			prefix: "upload-"
 		});
 		if (queriedElements.length) {
 			upload(queriedElements, data);
@@ -1070,7 +1070,7 @@ async function Export(element) {
     if (!["json", "csv"].includes(format)) throw new Error("Unsupported export format.");
     let columns;
     if (format === "csv") {
-        const sources = queryElements({ element, prefix: "export-columns" });
+        const sources = queryElements({ element, prefix: "export-columns-" });
         const headers = sources.filter(source => source.hasAttribute("data-export-key") && !source.hidden && getComputedStyle(source).display !== "none");
         if (headers.length) columns = headers.map(source => ({
             key: source.getAttribute("data-export-key"),
@@ -1172,7 +1172,7 @@ async function importURL(action) {
 			broadcastClient: false
 		});
 
-		let queriedElements = queryElements({ element, prefix: "import-url" });
+		let queriedElements = queryElements({ element, prefix: "import-url-" });
 		if (queriedElements.length) {
 			for (let queriedElement of queriedElements)
 				queriedElement.setValue(data.file);

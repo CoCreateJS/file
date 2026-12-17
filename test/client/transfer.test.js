@@ -13,7 +13,7 @@ test('raw export reads one source as unchanged text with filename and MIME attri
     };
     const result = getRawExport(element, ({ element: target, prefix }) => {
         assert.equal(target, element);
-        assert.equal(prefix, 'export');
+        assert.equal(prefix, 'export-');
         return [source];
     });
 
@@ -46,7 +46,7 @@ function fixture(send = async data => ({ object: data.object })) {
     const transfer = createTransfer({
         getDataObject: element => element.data,
         getFiles: async inputs => inputs.flatMap(input => input.files || []),
-        queryElements: ({ element, prefix }) => element[prefix] || [],
+        queryElements: ({ element, prefix }) => element[prefix.slice(0, -1)] || [],
         send: async data => { calls.push(data); return send(data); },
         download: async data => downloads.push(data)
     });

@@ -14,7 +14,7 @@ function records(value) {
 }
 
 export function getRawExport(element, queryElements) {
-    const sources = queryElements({ element, prefix: 'export' });
+    const sources = queryElements({ element, prefix: 'export-' });
     if (sources.length !== 1)
         throw new Error('Raw export requires exactly one source element.');
 
@@ -35,7 +35,7 @@ export function createTransfer({ getDataObject, getFiles, queryElements, send, d
         for (const element of Array.isArray(source) ? source : [source]) {
             if (visited.has(element)) continue;
             visited.add(element);
-            const queried = queryElements({ element, prefix });
+            const queried = queryElements({ element, prefix: `${prefix}-` });
             if (queried.length) result.push(...targets(queried, prefix, visited));
             else result.push(element);
         }
