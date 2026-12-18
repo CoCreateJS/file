@@ -27,7 +27,7 @@ import { createTransfer, getRawExport } from "./transfer.js";
 
 import Observer from "@cocreate/observer";
 import Elements from "@cocreate/elements";
-import Actions from "@cocreate/actions";
+import { actions as Actions } from "@cocreate/elements";
 import "@cocreate/render";
 import { queryElements } from "@cocreate/utils";
 import { encodeContent, decodeContent, getContentType } from "@cocreate/utils/file";
