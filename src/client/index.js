@@ -382,12 +382,12 @@ function applyFileFor(element) {
 			}
 		}
 
-		if (element.hasAttribute("filter-query-key")) {
+		if (element.hasAttribute("filter-key")) {
 			const filterValue = acceptToFilterValue(controller.accept);
 			if (filterValue) {
-				element.setAttribute("filter-query-value", filterValue);
+				element.setAttribute("filter-value", filterValue);
 			} else {
-				element.removeAttribute("filter-query-value");
+				element.removeAttribute("filter-value");
 			}
 		}
 
@@ -405,8 +405,8 @@ function applyFileFor(element) {
 	} else {
 		fileForControllers.delete(element);
 		if (element.tagName === "LABEL") element.removeAttribute("for");
-		if (element.hasAttribute("filter-query-key")) {
-			element.removeAttribute("filter-query-value");
+		if (element.hasAttribute("filter-key")) {
+			element.removeAttribute("filter-value");
 		}
 		if (
 			previousController &&
@@ -1341,7 +1341,7 @@ Observer.init({
 Observer.init({
 	name: "CoCreateFileForAttributes",
 	types: ["attributes"],
-	attributeFilter: [fileForAttribute, "file-dropzone", "filter-query-key"],
+	attributeFilter: [fileForAttribute, "file-dropzone", "filter-key"],
 	selector: `[${fileForAttribute}]`,
 	callback: (mutation) => applyFileFor(mutation.target)
 });
@@ -1526,14 +1526,14 @@ export default { inputs, getFiles, create, Delete, remove };
 
 /**
  *
- * @name filter-query-key
+ * @name filter-key
  * @kind attribute
  * @environment client
  */
 
 /**
  *
- * @name filter-query-value
+ * @name filter-value
  * @kind attribute
  * @environment client
  */
