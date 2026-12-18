@@ -31,7 +31,6 @@ import Actions from "@cocreate/actions";
 import "@cocreate/render";
 import { queryElements } from "@cocreate/utils";
 import { encodeContent, decodeContent, getContentType } from "@cocreate/utils/file";
-import { setValue } from "@cocreate/element-prototype";
 
 /**
  *
