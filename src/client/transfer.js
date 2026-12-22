@@ -1,6 +1,26 @@
 const types = new Set(['object', 'array', 'index', 'database', 'storage']);
 const scopeKeys = ['storage', 'database', 'array'];
 
+export function getResourceData(element) {
+    const data = Object.create(null);
+    for (const key of [...scopeKeys, 'object', 'key']) {
+        if (element.hasAttribute?.(key)) data[key] = element.getAttribute(key);
+    }
+    for (const key of scopeKeys) {
+        if (typeof data[key] !== 'string' || !data[key].includes(',')) continue;
+        data[key] = data[key].split(',').map(value => value.trim());
+    }
+    if (typeof data.object === 'string' && data.object.includes(','))
+        data.object = data.object.split(',').map(_id => ({ _id: _id.trim() }));
+    if (data.object !== undefined || data.key !== undefined) {
+        if (!data.array) return;
+        data.type = 'object';
+    } else if (data.array !== undefined) data.type = 'array';
+    else if (data.database !== undefined) data.type = 'database';
+    else if (data.storage !== undefined) data.type = 'storage';
+    return data.type ? data : undefined;
+}
+
 function scope(data) {
     return Object.fromEntries(scopeKeys.filter(key => data?.[key] != null)
         .map(key => [key, data[key]]));
@@ -29,7 +49,7 @@ export function getRawExport(element, queryElements) {
     };
 }
 
-export function createTransfer({ getDataObject, getFiles, queryElements, send, download }) {
+export function createTransfer({ resourceData, getFiles, queryElements, send, download }) {
     function targets(source, prefix, visited = new Set()) {
         const result = [];
         for (const element of Array.isArray(source) ? source : [source]) {
@@ -49,7 +69,7 @@ export function createTransfer({ getDataObject, getFiles, queryElements, send, d
                 bundles.push(...await getFiles([element]));
                 continue;
             }
-            const data = getDataObject(element);
+            const data = resourceData(element);
             if (!data?.type) continue;
             const type = data.type === 'key' ? 'object' : data.type;
             if (!types.has(type)) throw new Error('Unsupported export type.');
@@ -85,7 +105,7 @@ export function createTransfer({ getDataObject, getFiles, queryElements, send, d
             value = files.flatMap(file => records(JSON.parse(file.src)));
         }
         const entries = records(value);
-        const destinations = targets(source, 'import').map(getDataObject).filter(data => data?.type);
+        const destinations = targets(source, 'import').map(resourceData).filter(data => data?.type);
         if (destinations.length > 1) throw new Error('Choose one import destination.');
         const destination = destinations[0];
         const requests = [];

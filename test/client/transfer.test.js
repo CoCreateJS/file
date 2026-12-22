@@ -1,6 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createTransfer, getRawExport } from '../../src/client/transfer.js';
+import { createTransfer, getRawExport, getResourceData } from '../../src/client/transfer.js';
+
+test('resource descriptors are read from current CRUD attributes', () => {
+    const attributes = { array: 'contacts, users', object: 'first, second' };
+    const element = {
+        hasAttribute: name => Object.hasOwn(attributes, name),
+        getAttribute: name => attributes[name]
+    };
+    assert.deepEqual({ ...getResourceData(element) }, {
+        array: ['contacts', 'users'],
+        object: [{ _id: 'first' }, { _id: 'second' }],
+        type: 'object'
+    });
+    assert.equal(getResourceData({ hasAttribute: () => false }), undefined);
+});
 
 test('raw export reads one source as unchanged text with filename and MIME attributes', () => {
     const source = { textContent: '<h1>hello</h1>\n' };
@@ -44,7 +58,7 @@ test('raw export strips directories from the download filename', () => {
 function fixture(send = async data => ({ object: data.object })) {
     const calls = [], downloads = [];
     const transfer = createTransfer({
-        getDataObject: element => element.data,
+        resourceData: element => element.data,
         getFiles: async inputs => inputs.flatMap(input => input.files || []),
         queryElements: ({ element, prefix }) => element[prefix.slice(0, -1)] || [],
         send: async data => { calls.push(data); return send(data); },

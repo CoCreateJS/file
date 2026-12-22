@@ -23,10 +23,9 @@
  */
 
 import { toCSV } from "./csv.js";
-import { createTransfer, getRawExport } from "./transfer.js";
+import { createTransfer, getRawExport, getResourceData } from "./transfer.js";
 
 import Observer from "@cocreate/observer";
-import Elements from "@cocreate/elements";
 import { actions as Actions } from "@cocreate/elements";
 import "@cocreate/render";
 import { queryElements } from "@cocreate/utils";
@@ -836,7 +835,7 @@ async function upload(element, data) {
 		}
 
 		for (let input of fileInputs) {
-			let Data = Elements.getObject(input);
+			let Data = getResourceData(input) || {};
 			let object = input.getAttribute("object") || "";
 			let key = input.getAttribute("key");
 
@@ -1035,7 +1034,7 @@ async function upload(element, data) {
 
 				// console.log(response, 'tes')
 				// if (response && (!object || object !== response.object)) {
-				//     Elements.setTypeValue(element, response);
+
 				// }
 			}
 		}
@@ -1052,7 +1051,7 @@ async function upload(element, data) {
 }
 
 const transfer = createTransfer({
-    getDataObject: element => Elements.getDataObject(element),
+    getDataObject: getResourceData,
     getFiles,
     queryElements,
     send: data => window.CoCreate.db.execute(data),
