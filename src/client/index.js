@@ -1146,7 +1146,7 @@ async function importURL(action) {
 		if (!url) {
 			element = action.form.querySelector("[import-url]");
 			if (!element) return;
-			url = element.getValue();
+			url = await element.getValue();
 			if (!url) return;
 		}
 
