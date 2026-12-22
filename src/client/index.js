@@ -1173,7 +1173,7 @@ async function importURL(action) {
 		let queriedElements = queryElements({ element, prefix: "import-url-" });
 		if (queriedElements.length) {
 			for (let queriedElement of queriedElements)
-				queriedElement.setValue(data.file);
+				await queriedElement.setValue(data.file);
 		}
 
 		action.element.dispatchEvent(
