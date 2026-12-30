@@ -713,15 +713,26 @@ async function sendResponse({ response, src, statusCode, headers, file, organiza
             src = JSON.stringify(src);
         }
 
+        // Bodyless conditional responses must not inherit stored framing.
+        // Remove every case variant, including duplicate configured names.
+        if (statusCode === 304) {
+            for (const name of Object.keys(responseHeaders)) {
+                if (["content-length", "transfer-encoding", "content-range"].includes(name.toLowerCase())) {
+                    delete responseHeaders[name];
+                }
+            }
+        }
+
         // Range framing is server-owned, not configurable file metadata.
         if (byteRange) {
             const { size, position, length } = byteRange;
             if (!Number.isSafeInteger(size) || size < 0) {
                 throw new RangeError("Invalid representation size");
             }
-            for (const name of ["Content-Range", "Content-Length", "Transfer-Encoding", "Content-Encoding"]) {
-                const key = getHeaderKey(name);
-                if (key) delete responseHeaders[key];
+            for (const name of Object.keys(responseHeaders)) {
+                if (["content-range", "content-length", "transfer-encoding", "content-encoding"].includes(name.toLowerCase())) {
+                    delete responseHeaders[name];
+                }
             }
             setHeader("Accept-Ranges", "bytes");
             if (statusCode === 206) {
