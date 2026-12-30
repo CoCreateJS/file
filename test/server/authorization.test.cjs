@@ -12,7 +12,7 @@ function setup({file,permission=true,allowed}={}){
   assert.equal(request.filter.query.uuid,file.uuid);return {object:allowed===undefined?[file]:allowed};
  }};
  file = file && { uuid: 'file', ...file };
- const code=source.slice(source.indexOf('async function createRequestSession'),source.indexOf('/**\n * Main entry'))+'\n'+source.slice(source.indexOf('async function resolveFile('),source.indexOf('export async function init('));
+ const code=source.slice(source.indexOf('async function createRequestSession'),source.indexOf('/**\n * Main entry'))+'\n'+source.slice(source.indexOf('function fileQuery('),source.indexOf('export async function init('));
  const api=vm.runInNewContext(code+'\n({createRequestSession,resolveFile})',{server,getCachePolicy,Date,decodeURIComponent,getWildcardPath:()=>'/test/*.html',getDefaultFile:async({fileName})=>({object:[{src:fileName,headers:{'cache-control':'public'}}]})});
  return {...api,db,counts:()=>({checks,reads})};
 }

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const source = fs.readFileSync(require.resolve('../../src/server/index.js'), 'utf8').replace(/\r/g, '');
-const sendCode = source.slice(source.indexOf('async function send('), source.indexOf('async function resolveFile('));
+const sendCode = source.slice(source.indexOf('async function send('), source.indexOf('function fileQuery('));
 
 test('shared MIME lookup supplies inferred types and retains explicit HTTP parameters', async () => {
     const { getContentType } = await import('@cocreate/utils/file');
@@ -26,6 +26,7 @@ test('shared MIME lookup supplies inferred types and retains explicit HTTP param
             fileServerConfig: { enableThemeDetection: false, enableSitemapCheck: false },
             createRequestSession: async () => ({ policies: [] }),
             handleTrailingSlash: () => false,
+            resolveByteResponse: async () => undefined,
             resolveFile: async () => ({ file: { src, 'content-type': explicit }, src, statusCode: 200, resolvedPathname: pathname }),
             parseLanguage: () => ({}),
             normalizeSrc: async args => { normalized = args; return args.src; },
