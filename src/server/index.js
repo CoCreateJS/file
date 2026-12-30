@@ -275,6 +275,40 @@ async function resolveFileMetadata({ pathname, hostname, organizationId, db }) {
     return result?.object?.[0];
 }
 
+// Extend the authorized read rather than constructing an unrestricted read.
+// Keep existing query predicates and projection restrictions intact.
+function fileBytesQuery(request, uuid, { position, length }) {
+    if (!uuid || !Number.isSafeInteger(position) || position < 0 ||
+        !Number.isSafeInteger(length) || length <= 0 ||
+        !Number.isSafeInteger(position + length)) {
+        throw new RangeError("Invalid file byte range");
+    }
+    const filter = request.filter || {};
+    const key = filter.key;
+    if (key) {
+        const entries = Object.entries(key);
+        const inclusion = entries.some(([, value]) => value === 1);
+        if (key.src === 0 || (inclusion && key.src !== 1) ||
+            entries.some(([path]) => path.startsWith("src."))) {
+            throw new Error("File content excluded by projection");
+        }
+    }
+    return {
+        ...request,
+        filter: {
+            ...filter,
+            query: {
+                $and: [
+                    filter.query || {},
+                    { uuid },
+                    { src: { $bytes: { position, length, type: "Uint8Array" } } }
+                ]
+            },
+            limit: 1
+        }
+    };
+}
+
 async function resolveFile({ pathname, hostname, organizationId, db, session, request, recursive = false }) {
     const activeDb = db || (server ? server.db : null);
     let statusCode = 200;
