@@ -581,7 +581,7 @@ async function normalizeSrc({ src, contentType, pathname, file, organization, re
  * @private
  * @environment server
  */
-async function sendResponse({ response, src, statusCode, headers, file, organizationId, scopeHeaders, db, organizationCacheControl, cachePolicies }) {
+async function sendResponse({ response, src, statusCode, headers, file, organizationId, scopeHeaders, db, organizationCacheControl, cachePolicies, byteRange }) {
     try {
         const responseHeaders = { ...headers };
         const getHeaderKey = (name) => Object.keys(responseHeaders)
@@ -630,6 +630,38 @@ async function sendResponse({ response, src, statusCode, headers, file, organiza
             // Binary formats passed directly
         } else if (typeof src === "object") {
             src = JSON.stringify(src);
+        }
+
+        // Range framing is server-owned, not configurable file metadata.
+        if (byteRange) {
+            const { size, position, length } = byteRange;
+            if (!Number.isSafeInteger(size) || size < 0) {
+                throw new RangeError("Invalid representation size");
+            }
+            for (const name of ["Content-Range", "Content-Length", "Transfer-Encoding", "Content-Encoding"]) {
+                const key = getHeaderKey(name);
+                if (key) delete responseHeaders[key];
+            }
+            setHeader("Accept-Ranges", "bytes");
+            if (statusCode === 206) {
+                if (!Number.isSafeInteger(position) || position < 0 ||
+                    !Number.isSafeInteger(length) || length <= 0 ||
+                    length > size - position ||
+                    !(src instanceof Uint8Array) || src.byteLength !== length) {
+                    throw new RangeError("Invalid partial response");
+                }
+                setHeader("Content-Range", `bytes ${position}-${position + length - 1}/${size}`);
+                setHeader("Content-Length", length);
+            } else if (statusCode === 416) {
+                src = undefined;
+                setHeader("Content-Range", `bytes */${size}`);
+                setHeader("Content-Length", 0);
+            } else if (statusCode === 200) {
+                if (!(src instanceof Uint8Array) || src.byteLength !== size) {
+                    throw new RangeError("Invalid complete binary response");
+                }
+                setHeader("Content-Length", size);
+            }
         }
 
         if (organizationId) {
