@@ -138,6 +138,7 @@ async function send(request, response, requestUrl) {
             };
             sendResponse({
                 response,
+                method: request.method,
                 src,
                 statusCode: 404,
                 headers: { "Content-Type": file["content-type"] },
@@ -218,6 +219,7 @@ async function send(request, response, requestUrl) {
         // 7. Send final response
         sendResponse({
             response,
+            method: request.method,
             src: finalSrc,
             statusCode,
             headers: { "Content-Type": contentType },
@@ -307,6 +309,22 @@ function fileBytesQuery(request, uuid, { position, length }) {
             limit: 1
         }
     };
+}
+
+// Range is defined for GET only. If-Range requires a strong validator.
+function requestRange(request, file) {
+    if (request?.method !== "GET") return undefined;
+    const headers = request.headers || {};
+    const range = headers.range;
+    const validator = headers["if-range"];
+    if (validator === undefined) return range;
+    if (typeof validator !== "string") return undefined;
+    const value = validator.trim();
+    const etag = Object.entries(file?.headers || {})
+        .find(([name]) => name.toLowerCase() === "etag")?.[1];
+    // Weak ETags and dates without a known strong validator fall back to GET.
+    if (/^"[^"]*"$/.test(value) && value === etag) return range;
+    return undefined;
 }
 
 async function resolveFile({ pathname, hostname, organizationId, db, session, request, recursive = false }) {
@@ -581,7 +599,7 @@ async function normalizeSrc({ src, contentType, pathname, file, organization, re
  * @private
  * @environment server
  */
-async function sendResponse({ response, src, statusCode, headers, file, organizationId, scopeHeaders, db, organizationCacheControl, cachePolicies, byteRange }) {
+async function sendResponse({ response, src, statusCode, headers, file, organizationId, scopeHeaders, db, organizationCacheControl, cachePolicies, byteRange, method }) {
     try {
         const responseHeaders = { ...headers };
         const getHeaderKey = (name) => Object.keys(responseHeaders)
@@ -657,14 +675,14 @@ async function sendResponse({ response, src, statusCode, headers, file, organiza
                 setHeader("Content-Range", `bytes */${size}`);
                 setHeader("Content-Length", 0);
             } else if (statusCode === 200) {
-                if (!(src instanceof Uint8Array) || src.byteLength !== size) {
+                if (method !== "HEAD" && (!(src instanceof Uint8Array) || src.byteLength !== size)) {
                     throw new RangeError("Invalid complete binary response");
                 }
                 setHeader("Content-Length", size);
             }
         }
 
-        if (organizationId) {
+        if (organizationId && method !== "HEAD" && statusCode !== 304) {
             process.emit("usage", {
                 type: "egress",
                 data: src,
@@ -672,7 +690,7 @@ async function sendResponse({ response, src, statusCode, headers, file, organiza
             });
         }
         response.writeHead(statusCode, responseHeaders);
-        response.end(statusCode === 304 ? undefined : src);
+        response.end(statusCode === 304 || method === "HEAD" ? undefined : src);
     } catch (error) {
         console.error("Error finalizing response payload:", error);
     }
