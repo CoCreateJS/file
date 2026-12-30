@@ -247,6 +247,34 @@ async function send(request, response, requestUrl) {
  * @private
  * @environment server
  */
+// Keep pathname resolution identical for metadata and full-content reads.
+function fileQuery({ pathname, hostname, organizationId, metadataOnly = false }) {
+    return {
+        execute: "db.object.read",
+        host: hostname,
+        array: "files",
+        organizationId,
+        filter: {
+            query: {
+                host: { $in: [hostname, "*"] },
+                pathname
+            },
+            ...(metadataOnly ? { key: { src: 0 } } : {}),
+            limit: 1
+        }
+    };
+}
+
+// Internal metadata lookup for the range pipeline. Authorization and the
+// binary size contract must be resolved before using it to serve content.
+async function resolveFileMetadata({ pathname, hostname, organizationId, db }) {
+    if (pathname.endsWith("/")) pathname += "index.html";
+    const result = await db.execute(fileQuery({
+        pathname, hostname, organizationId, metadataOnly: true
+    }));
+    return result?.object?.[0];
+}
+
 async function resolveFile({ pathname, hostname, organizationId, db, session, request, recursive = false }) {
     const activeDb = db || (server ? server.db : null);
     let statusCode = 200;
@@ -256,21 +284,7 @@ async function resolveFile({ pathname, hostname, organizationId, db, session, re
         pathname += "index.html";
     }
 
-    const queryData = {
-        execute: "db.object.read",
-        host: hostname,
-        array: "files",
-        organizationId: organizationId,
-        filter: {
-            query: {
-                host: { $in: [hostname, "*"] },
-                pathname
-            },
-            limit: 1
-        }
-    };
-
-    const result = await activeDb.execute(queryData);
+    const result = await activeDb.execute(fileQuery({ pathname, hostname, organizationId }));
     file = result?.object?.[0];
     if (!file) statusCode = 404;
 
