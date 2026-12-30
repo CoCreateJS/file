@@ -53,3 +53,25 @@ test('immutable HTTP first fetch is 200; recursive file may defer to the client'
 test('missing files remain 404',async()=>{
  const api=setup();const result=await resolve(api);assert.equal(result.statusCode,404);assert.equal(result.file.status,404);assert.match(result.src,/File not found/);
 });
+
+test('range-aware resolution preserves restricted resource authorization and projection exclusions',async()=>{
+ const file={uuid:'file',pathname:'/test/file.html',src:'secret','content-type':'video/mp4',
+  srcMetadata:{type:'Uint8Array',size:6},headers:{'cache-control':'must-revalidate'}};
+ const request={method:'GET',headers:{range:'bytes=0-2'}};
+ for(const options of [{permission:false},{allowed:[{uuid:'file'}]},{allowed:[]}]){
+  const api=setup({file,...options});
+  const result=await resolve(api,{session:{userId:'user',policies:[]},request,byteResponse:true});
+  assert.equal(result.statusCode,403);
+  assert.match(result.src,/Access denied/);
+  assert.equal(result.byteRange,undefined);
+  assert.equal(api.counts().checks,1);
+ }
+ const api=setup({file});
+ const denied=await resolve(api,{request,byteResponse:true});
+ assert.equal(denied.statusCode,403);
+ const allowed=await resolve(api,{session:{userId:'user',policies:[]},request,byteResponse:true});
+ assert.equal(allowed.statusCode,200);
+ assert.equal(allowed.src,'secret');
+ assert.equal(allowed.byteRange,undefined);
+ assert.equal(api.counts().checks,1);
+});
