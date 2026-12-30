@@ -336,9 +336,7 @@ function requestRange(request, file) {
 // Provisional mock metadata contract; replace with DB-native metadata at FR09.
 // Only public, untransformed native binary resources enter this fast path.
 // Restricted resources retain the existing authorization lifecycle.
-async function resolveByteResponse({ pathname, hostname, organizationId, db, session, request }) {
-    if (request.method !== "GET" && request.method !== "HEAD") return;
-    const file = await resolveFileMetadata({ pathname, hostname, organizationId, db });
+async function resolveByteResponse({ file, query, db, request, policy }) {
     const metadata = file?.srcMetadata;
     const size = metadata?.size;
     const contentType = file?.["content-type"];
@@ -348,7 +346,6 @@ async function resolveByteResponse({ pathname, hostname, organizationId, db, ses
         !/^(video\/|audio\/|image\/(?!svg\+xml)|application\/(pdf|octet-stream)(?:;|$))/i.test(contentType) ||
         Object.entries(file.headers || {}).some(([name, value]) =>
             name.toLowerCase() === "content-encoding" && String(value).toLowerCase() !== "identity")) return;
-    const policy = getCachePolicy(file, { headers: request.headers, method: request.method });
     if (policy.policy !== "public") return;
     const range = parseRange(requestRange(request, file), size);
     let statusCode = policy.status;
@@ -366,8 +363,7 @@ async function resolveByteResponse({ pathname, hostname, organizationId, db, ses
             const length = byteRange.length ?? size;
             if (length === 0) src = new Uint8Array(0);
             else {
-                const query = fileBytesQuery(fileQuery({ pathname: file.pathname, hostname, organizationId }), file.uuid, { position, length });
-                const result = await db.execute(query);
+                const result = await db.execute(fileBytesQuery(query, file.uuid, { position, length }));
                 const record = !result?.error && result?.object?.find(item => item.uuid === file.uuid);
                 if (!record || getCachePolicy(record).policy !== "public" ||
                     record.srcMetadata?.size !== size || record.srcMetadata?.type !== metadata.type ||
@@ -379,18 +375,11 @@ async function resolveByteResponse({ pathname, hostname, organizationId, db, ses
             }
         }
     }
-    session?.policies?.push(policy);
     return { file, src, statusCode, byteRange, contentType };
 }
 
 async function resolveFile({ pathname, hostname, organizationId, db, session, request, recursive = false, byteResponse = false, onBinaryResolution }) {
     const activeDb = db || (server ? server.db : null);
-    if (byteResponse && !recursive && request) {
-        onBinaryResolution?.(true);
-        const binary = await resolveByteResponse({ pathname, hostname, organizationId, db: activeDb, session, request });
-        if (binary) return { ...binary, resolvedPathname: binary.file.pathname, binary: true };
-        onBinaryResolution?.(false);
-    }
     let statusCode = 200;
     let file;
 
@@ -398,7 +387,20 @@ async function resolveFile({ pathname, hostname, organizationId, db, session, re
         pathname += "index.html";
     }
 
-    const result = await activeDb.execute(fileQuery({ pathname, hostname, organizationId }));
+    const query = fileQuery({ pathname, hostname, organizationId });
+    if (byteResponse && !recursive && (request?.method === "GET" || request?.method === "HEAD")) {
+        onBinaryResolution?.(true);
+        const metadata = await resolveFileMetadata({ pathname, hostname, organizationId, db: activeDb });
+        const policy = getCachePolicy(metadata, { headers: request.headers, method: request.method });
+        const binary = await resolveByteResponse({ file: metadata, query, db: activeDb, request, policy });
+        if (binary) {
+            session?.policies?.push(policy);
+            return { ...binary, resolvedPathname: pathname, cachePolicy: policy, binary: true };
+        }
+        onBinaryResolution?.(false);
+    }
+
+    const result = await activeDb.execute(query);
     file = result?.object?.[0];
     if (!file) statusCode = 404;
 
