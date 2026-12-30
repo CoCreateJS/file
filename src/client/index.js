@@ -871,7 +871,6 @@ async function upload(element, data) {
 				files = Array.from(selected.values());
 			}
 
-			let segmentSize = 10 * 1024 * 1024;
 			for (let i = 0; i < files.length; i++) {
 				files[i].path = path;
 				files[i].pathname = path + files[i].name;
@@ -881,139 +880,7 @@ async function upload(element, data) {
 				// fileObject.size = file.size
 				// await getCustomData(fileObject)
 
-				if (input.processFile && files[i].size > segmentSize) {
-					// let test = await input.processFile(files[i], null, segmentSize, null, null, null, input);
-					let { playlist, segments } = await input.processFile(
-						files[i],
-						null,
-						segmentSize
-					);
-
-					// Create a video element
-					const videoElement = document.createElement("video");
-					videoElement.setAttribute("controls", ""); // Add controls so you can play/pause
-					videoElement.style.width = "100%";
-					document.body.appendChild(videoElement);
-
-					const mediaSource = new MediaSource();
-					videoElement.src = URL.createObjectURL(mediaSource);
-
-					mediaSource.addEventListener("sourceopen", () => {
-						const sourceBuffer = mediaSource.addSourceBuffer(
-							'video/mp4; codecs="avc1.42E01E"'
-						);
-
-						sourceBuffer.addEventListener("updateend", () => {
-							console.log("Append operation completed.");
-							try {
-								console.log(
-									"Buffered ranges:",
-									sourceBuffer.buffered
-								);
-								// Append next segment here if applicable
-							} catch (e) {
-								console.error(
-									"Error accessing buffered property:",
-									e
-								);
-							}
-						});
-
-						function appendSegment(index) {
-							if (index >= segments.length) {
-								console.log("All segments have been appended.");
-								return;
-							}
-
-							if (!sourceBuffer.updating) {
-								segments[index].src
-									.arrayBuffer()
-									.then((arrayBuffer) => {
-										console.log(
-											`Appending segment ${index}`
-										);
-										sourceBuffer.appendBuffer(arrayBuffer);
-										// Next segment will be appended on 'updateend' event
-									})
-									.catch((error) => {
-										console.error(
-											`Error reading segment[${index}] as ArrayBuffer:`,
-											error
-										);
-									});
-							}
-						}
-
-						// Append the first segment to start
-						appendSegment(0);
-					});
-
-					// mediaSource.addEventListener('sourceopen', () => {
-					//     const sourceBuffer = mediaSource.addSourceBuffer('video/mp4; codecs="avc1.42E01E"'); // avc1.4D401E, avc1.4D401F, avc1.4D4028, avc1.4D4020, avc1.4D4029, avc1.4D402A
-
-					//     // Append the first segment to start
-					//     if (!sourceBuffer.updating) {
-
-					//         segments[0].src.arrayBuffer().then(arrayBuffer => {
-					//             sourceBuffer.appendBuffer(arrayBuffer);
-
-					//             // Wait for 3 seconds before logging the sourceBuffer state
-					//             setTimeout(() => {
-					//                 console.log(sourceBuffer);
-					//             }, 3000); // 3000 milliseconds = 3 seconds
-
-					//             sourceBuffer.addEventListener('updateend', () => {
-					//                 console.log('Append operation completed.');
-					//                 try {
-					//                     console.log('Buffered ranges:', sourceBuffer.buffered);
-					//                 } catch (e) {
-					//                     console.error('Error accessing buffered property:', e);
-					//                 }
-					//                 // Proceed with additional operations here
-					//             });
-
-					//         }).catch(error => {
-					//             console.error('Error reading segment[0] as ArrayBuffer:', error);
-					//         });
-
-					//         // segments[0].src.arrayBuffer().then(arrayBuffer => {
-					//         //     sourceBuffer.appendBuffer(arrayBuffer);
-					//         // })
-
-					//         // let segmentLength = 0
-					//         // sourceBuffer.addEventListener('updateend', () => {
-					//         //     segmentLength += 1
-					//         //     if (segments[segmentLength])
-					//         //         segments[segmentLength].src.arrayBuffer().then(arrayBuffer => {
-					//         //             console.log(sourceBuffer)
-					//         //             // sourceBuffer.appendBuffer(arrayBuffer);
-					//         //         })
-					//         // });
-					//     }
-					// });
-				}
-
-				// files[i].src = playlist
-				// for (let j = 0; j < segments.length; j++) {
-				//     segments[j].path = path
-				//     segments[j].pathname = path + segments[j].name
-				//     segments[j].directory = directory
-				//     segments[j] = { ...segments[j], ...await readFile(segments[j].src) }
-				//     segments[j].public = true
-				//     segments[j].host = ['*']
-
-				//     playlist.segments[j].src = segments[j].pathname
-				//     Data.filter.query.pathname = segments[j].pathname
-				//     window.CoCreate.db.execute({
-				//         ...Data,
-				//         object: segments[j],
-				//         upsert: true
-				//     });
-				// }
-
-				// } else {
-				//     files[i] = { ...files[i], ...await readFile(files[i].src) }
-				// }
+				// files[i] = { ...files[i], ...await readFile(files[i].src) }
 
 				// if (!key) {
 				//     Data.object = { ...files[i] }
