@@ -101,6 +101,7 @@ async function createRequestSession(request, organizationId, hostname, userId, c
  * @environment server
  */
 async function send(request, response, requestUrl) {
+    let binaryRequest = false;
     try {
         const activeDb = server ? server.db : null;
 
@@ -176,6 +177,7 @@ async function send(request, response, requestUrl) {
         // 3. Theme Detection
         const theme = fileServerConfig.enableThemeDetection ? detectTheme(request, response) : null;
 
+        binaryRequest = true;
         const binary = await resolveByteResponse({ pathname, hostname, organizationId, db: activeDb, session, request });
         if (binary) {
             await sendResponse({
@@ -187,6 +189,7 @@ async function send(request, response, requestUrl) {
             return;
         }
 
+        binaryRequest = false;
         // 4. Resolve exact file resource and status code
         const { file, src, statusCode, resolvedPathname, cachePolicy } = await resolveFile({
             pathname,
@@ -251,8 +254,8 @@ async function send(request, response, requestUrl) {
     } catch (error) {
         console.error("Critical error in FileSystem handler:", error);
         if (response.headersSent) { response.destroy(error); return; }
-        response.writeHead(500, { "Content-Type": "text/plain" });
-        response.end("File request failed");
+        response.writeHead(binaryRequest ? 500 : 400, { "Content-Type": "text/plain" });
+        response.end(binaryRequest ? "File request failed" : "Invalid host format");
     }
 }
 
