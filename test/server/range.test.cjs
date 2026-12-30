@@ -13,6 +13,7 @@ test('HTTP binary ranges through the File server', async (t) => {
         src: source
     };
     const requests = [];
+    let alterBytes;
     const server = {
         config: { async get() { return undefined; } },
         db: {
@@ -33,6 +34,7 @@ test('HTTP binary ranges through the File server', async (t) => {
                     assert.equal(uuid, record.uuid);
                     assert.equal(request.organizationId, 'org-uuid');
                     result.src = source.slice(bytes.position, bytes.position + bytes.length);
+                    if (alterBytes) await alterBytes(result);
                 }
                 return { object: [result] };
             }
@@ -119,6 +121,41 @@ test('HTTP binary ranges through the File server', async (t) => {
             assert.equal(requests.some(r => r.filter.query.$and), false);
         } finally { record.headers['cache-control'] = original; }
     });
+    await t.test('conditional response removes conflicting stored framing', async () => {
+        const original = record.headers;
+        record.headers = { ...original, 'Transfer-Encoding': 'chunked',
+            'Content-Length': '999', 'Content-Range': 'bytes 0-998/10000' };
+        try {
+            const res = await request({ range: 'bytes=0-9', 'if-none-match': '"v1"' });
+            assert.equal(res.status, 304);
+            assert.equal(res.body.length, 0);
+            assert.equal(res.headers['transfer-encoding'], undefined);
+            assert.equal(res.headers['content-length'], undefined);
+            assert.equal(res.headers['content-range'], undefined);
+            assert.equal(res.headers.etag, '"v1"');
+            assert.equal(requests.length, 1);
+        } finally { record.headers = original; }
+    });
+    for (const [name, alter] of [
+        ['DB rejection', () => { throw new Error('fixture DB failure'); }],
+        ['wrong binary type', result => { result.src = 'not binary'; }],
+        ['wrong binary length', result => { result.src = new Uint8Array(1); }],
+        ['changed size', result => { result.srcMetadata = { ...result.srcMetadata, size: 9999 }; }],
+        ['changed MIME', result => { result['content-type'] = 'audio/mp4'; }],
+        ['changed access policy', result => { result.headers = { 'cache-control': 'private' }; }],
+        ['changed UUID', result => { result.uuid = 'other'; }]
+    ]) {
+        await t.test(name + ' fails closed', async () => {
+            alterBytes = alter;
+            try {
+                const res = await request({ range: 'bytes=0-9' });
+                assert.equal(res.status, 500);
+                assert.equal(res.headers['content-range'], undefined);
+                assert.equal(res.body.toString(), 'File request failed');
+                assert.equal(requests.length, 2);
+            } finally { alterBytes = undefined; }
+        });
+    }
     await t.test('missing resource', async () => {
         assert.equal((await request({ range: 'bytes=0-9' }, 'GET', '/missing.mp4')).status, 404);
     });
