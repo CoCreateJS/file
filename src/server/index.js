@@ -393,8 +393,12 @@ async function resolveByteResponse({ pathname, hostname, organizationId, db, ses
     return { file, src, statusCode, byteRange, contentType };
 }
 
-async function resolveFile({ pathname, hostname, organizationId, db, session, request, recursive = false }) {
+async function resolveFile({ pathname, hostname, organizationId, db, session, request, recursive = false, byteResponse = false }) {
     const activeDb = db || (server ? server.db : null);
+    if (byteResponse && !recursive && request) {
+        const binary = await resolveByteResponse({ pathname, hostname, organizationId, db: activeDb, session, request });
+        if (binary) return { ...binary, resolvedPathname: binary.file.pathname, binary: true };
+    }
     let statusCode = 200;
     let file;
 
