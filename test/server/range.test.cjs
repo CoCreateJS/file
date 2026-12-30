@@ -1,0 +1,125 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+
+test('HTTP binary ranges through the File server', async (t) => {
+    const source = new Uint8Array(10000);
+    for (let i = 0; i < source.length; i++) source[i] = i % 256;
+    const record = {
+        uuid: 'file-uuid', pathname: '/video.mp4',
+        'content-type': 'video/mp4',
+        srcMetadata: { type: 'Uint8Array', size: source.length },
+        headers: { 'cache-control': 'public, max-age=60', etag: '"v1"' },
+        src: source
+    };
+    const requests = [];
+    const server = {
+        config: { async get() { return undefined; } },
+        db: {
+            async getOrganization() { return { uuid: 'org-uuid' }; },
+            async execute(request) {
+                requests.push(request);
+                const query = request.filter.query;
+                const predicates = query.$and || [query];
+                const path = predicates.find(item => item.pathname)?.pathname;
+                const uuid = predicates.find(item => item.uuid)?.uuid;
+                if ((path && path !== record.pathname) || (uuid && uuid !== record.uuid))
+                    return { object: [] };
+                const result = { ...record };
+                const bytes = predicates.find(item => item.src?.$bytes)?.src.$bytes;
+                if (request.filter.key?.src === 0) delete result.src;
+                else if (bytes) {
+                    assert.equal(bytes.type, 'Uint8Array');
+                    assert.equal(uuid, record.uuid);
+                    assert.equal(request.organizationId, 'org-uuid');
+                    result.src = source.slice(bytes.position, bytes.position + bytes.length);
+                }
+                return { object: [result] };
+            }
+        }
+    };
+    const { init } = await import('../../src/server/index.js');
+    const file = await init(server);
+    const listener = http.createServer((req, res) =>
+        file.send(req, res, new URL(req.url, 'http://example.test')));
+    await new Promise(resolve => listener.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise(resolve => listener.close(resolve)));
+    async function request(headers = {}, method = 'GET', path = record.pathname) {
+        requests.length = 0;
+        return new Promise((resolve, reject) => {
+            const req = http.request({ hostname: '127.0.0.1',
+                port: listener.address().port, path, method, headers }, res => {
+                const chunks = [];
+                res.on('data', chunk => chunks.push(chunk));
+                res.on('error', reject);
+                res.on('end', () => resolve({ status: res.statusCode,
+                    headers: res.headers, body: Buffer.concat(chunks) }));
+            });
+            req.on('error', reject);
+            req.setTimeout(5000, () => req.destroy(new Error('HTTP timeout')));
+            req.end();
+        });
+    }
+    const cases = [
+        [undefined, 200, 0, 10000],
+        ['bytes=0-999', 206, 0, 1000],
+        ['bytes=2000-2999', 206, 2000, 1000],
+        ['bytes=5000-', 206, 5000, 5000],
+        ['bytes=-1000', 206, 9000, 1000],
+        ['bytes=9000-15000', 206, 9000, 1000],
+        ['bytes=0-0', 206, 0, 1],
+        ['bytes=10000-', 416, 0, 0],
+        ['bytes=-0', 416, 0, 0],
+        ['bytes=500-100', 200, 0, 10000],
+        ['bytes=0-1,4-5', 200, 0, 10000],
+        ['items=0-1', 200, 0, 10000]
+    ];
+    for (const [range, status, position, length] of cases) {
+        await t.test(String(range), async () => {
+            const res = await request(range === undefined ? {} : { range });
+            assert.equal(res.status, status);
+            assert.equal(res.headers['accept-ranges'], 'bytes');
+            assert.equal(res.headers['content-length'], String(length));
+            assert.equal(res.headers['content-range'], status === 206
+                ? 'bytes ' + position + '-' + (position + length - 1) + '/10000'
+                : status === 416 ? 'bytes */10000' : undefined);
+            assert.deepEqual(res.body, Buffer.from(source.slice(position, position + length)));
+            assert.equal(requests[0].filter.key.src, 0);
+            assert.equal(requests.length, length ? 2 : 1);
+            if (length) {
+                const bytes = requests[1].filter.query.$and.find(item => item.src).src.$bytes;
+                assert.deepEqual(bytes, { position, length, type: 'Uint8Array' });
+            }
+        });
+    }
+    await t.test('HEAD ignores Range and does not read bytes', async () => {
+        const res = await request({ range: 'bytes=0-9' }, 'HEAD');
+        assert.equal(res.status, 200);
+        assert.equal(res.headers['content-length'], '10000');
+        assert.equal(res.body.length, 0);
+        assert.equal(requests.length, 1);
+    });
+    await t.test('If-Range strong match and mismatch', async () => {
+        assert.equal((await request({ range: 'bytes=0-9', 'if-range': '"v1"' })).status, 206);
+        assert.equal((await request({ range: 'bytes=0-9', 'if-range': '"v2"' })).status, 200);
+        assert.equal((await request({ range: 'bytes=0-9', 'if-range': 'W/"v1"' })).status, 200);
+    });
+    await t.test('conditional 304 precedes Range', async () => {
+        const res = await request({ range: 'bytes=0-9', 'if-none-match': '"v1"' });
+        assert.equal(res.status, 304);
+        assert.equal(res.body.length, 0);
+        assert.equal(requests.length, 1);
+    });
+    await t.test('private resource is denied without byte retrieval', async () => {
+        const original = record.headers['cache-control'];
+        record.headers['cache-control'] = 'private';
+        try {
+            const res = await request({ range: 'bytes=0-9' });
+            assert.equal(res.status, 403);
+            assert.equal(requests.some(r => r.filter.query.$and), false);
+        } finally { record.headers['cache-control'] = original; }
+    });
+    await t.test('missing resource', async () => {
+        assert.equal((await request({ range: 'bytes=0-9' }, 'GET', '/missing.mp4')).status, 404);
+    });
+});
