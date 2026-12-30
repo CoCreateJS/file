@@ -1,3 +1,4 @@
+import { parseRange } from "./range.js";
 /********************************************************************************
  * Copyright (C) 2026 CoCreate and Contributors.
  *
@@ -136,7 +137,7 @@ async function send(request, response, requestUrl) {
                 "content-type": "text/plain; charset=utf-8",
                 headers: { "cache-control": "no-store" }
             };
-            sendResponse({
+            await sendResponse({
                 response,
                 method: request.method,
                 src,
@@ -174,6 +175,17 @@ async function send(request, response, requestUrl) {
 
         // 3. Theme Detection
         const theme = fileServerConfig.enableThemeDetection ? detectTheme(request, response) : null;
+
+        const binary = await resolveByteResponse({ pathname, hostname, organizationId, db: activeDb, session, request });
+        if (binary) {
+            await sendResponse({
+                response, method: request.method, src: binary.src,
+                statusCode: binary.statusCode, byteRange: binary.byteRange,
+                headers: { "Content-Type": binary.contentType }, file: binary.file,
+                organizationId, scopeHeaders, cachePolicies: session.policies
+            });
+            return;
+        }
 
         // 4. Resolve exact file resource and status code
         const { file, src, statusCode, resolvedPathname, cachePolicy } = await resolveFile({
@@ -217,7 +229,7 @@ async function send(request, response, requestUrl) {
 
 
         // 7. Send final response
-        sendResponse({
+        await sendResponse({
             response,
             method: request.method,
             src: finalSrc,
@@ -238,8 +250,9 @@ async function send(request, response, requestUrl) {
 
     } catch (error) {
         console.error("Critical error in FileSystem handler:", error);
-        response.writeHead(400, { "Content-Type": "text/plain" });
-        response.end("Invalid host format");
+        if (response.headersSent) { response.destroy(error); return; }
+        response.writeHead(500, { "Content-Type": "text/plain" });
+        response.end("File request failed");
     }
 }
 
@@ -325,6 +338,56 @@ function requestRange(request, file) {
     // Weak ETags and dates without a known strong validator fall back to GET.
     if (/^"[^"]*"$/.test(value) && value === etag) return range;
     return undefined;
+}
+
+// Provisional mock metadata contract; replace with DB-native metadata at FR09.
+// Only public, untransformed native binary resources enter this fast path.
+// Restricted resources retain the existing authorization lifecycle.
+async function resolveByteResponse({ pathname, hostname, organizationId, db, session, request }) {
+    if (request.method !== "GET" && request.method !== "HEAD") return;
+    const file = await resolveFileMetadata({ pathname, hostname, organizationId, db });
+    const metadata = file?.srcMetadata;
+    const size = metadata?.size;
+    const contentType = file?.["content-type"];
+    if (!file?.uuid || metadata?.type !== "Uint8Array" ||
+        !Number.isSafeInteger(size) || size < 0 ||
+        typeof contentType !== "string" ||
+        !/^(video\/|audio\/|image\/(?!svg\+xml)|application\/(pdf|octet-stream)(?:;|$))/i.test(contentType) ||
+        Object.entries(file.headers || {}).some(([name, value]) =>
+            name.toLowerCase() === "content-encoding" && String(value).toLowerCase() !== "identity")) return;
+    const policy = getCachePolicy(file, { headers: request.headers, method: request.method });
+    if (policy.policy !== "public") return;
+    const range = parseRange(requestRange(request, file), size);
+    let statusCode = policy.status;
+    let src;
+    let byteRange;
+    if (statusCode !== 304) {
+        byteRange = { size };
+        if (range.status === "unsatisfiable") statusCode = 416;
+        else if (range.status === "valid") {
+            statusCode = 206;
+            Object.assign(byteRange, { position: range.position, length: range.length });
+        }
+        if (request.method !== "HEAD" && statusCode !== 416) {
+            const position = byteRange.position ?? 0;
+            const length = byteRange.length ?? size;
+            if (length === 0) src = new Uint8Array(0);
+            else {
+                const query = fileBytesQuery(fileQuery({ pathname: file.pathname, hostname, organizationId }), file.uuid, { position, length });
+                const result = await db.execute(query);
+                const record = !result?.error && result?.object?.find(item => item.uuid === file.uuid);
+                if (!record || getCachePolicy(record).policy !== "public" ||
+                    record.srcMetadata?.size !== size || record.srcMetadata?.type !== metadata.type ||
+                    record["content-type"] !== contentType ||
+                    !(record.src instanceof Uint8Array) || record.src.byteLength !== length) {
+                    throw new Error("Binary resource changed or byte retrieval failed");
+                }
+                src = record.src;
+            }
+        }
+    }
+    session?.policies?.push(policy);
+    return { file, src, statusCode, byteRange, contentType };
 }
 
 async function resolveFile({ pathname, hostname, organizationId, db, session, request, recursive = false }) {
@@ -693,6 +756,7 @@ async function sendResponse({ response, src, statusCode, headers, file, organiza
         response.end(statusCode === 304 || method === "HEAD" ? undefined : src);
     } catch (error) {
         console.error("Error finalizing response payload:", error);
+        throw error;
     }
 }
 
