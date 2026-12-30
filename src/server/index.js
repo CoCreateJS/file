@@ -177,30 +177,19 @@ async function send(request, response, requestUrl) {
         // 3. Theme Detection
         const theme = fileServerConfig.enableThemeDetection ? detectTheme(request, response) : null;
 
-        binaryRequest = true;
-        const binary = await resolveByteResponse({ pathname, hostname, organizationId, db: activeDb, session, request });
-        if (binary) {
-            await sendResponse({
-                response, method: request.method, src: binary.src,
-                statusCode: binary.statusCode, byteRange: binary.byteRange,
-                headers: { "Content-Type": binary.contentType }, file: binary.file,
-                organizationId, scopeHeaders, cachePolicies: session.policies
-            });
-            return;
-        }
-
-        binaryRequest = false;
         // 4. Resolve exact file resource and status code
-        const { file, src, statusCode, resolvedPathname, cachePolicy } = await resolveFile({
+        const { file, src, statusCode, resolvedPathname, byteRange, binary, contentType: binaryContentType } = await resolveFile({
             pathname,
             hostname,
             organizationId,
             db: activeDb,
             session,
-            request
+            request,
+            byteResponse: true,
+            onBinaryResolution: value => { binaryRequest = value; }
         });
 
-        if (statusCode === 304) {
+        if (statusCode === 304 && !binary) {
             await sendResponse({ response, src: null, statusCode, file, organizationId,
                 scopeHeaders, cachePolicies: session.policies });
             return;
@@ -210,12 +199,12 @@ async function send(request, response, requestUrl) {
         const { lang, langRegion } = parseLanguage(resolvedPathname, request?.headers);
         const state = request?.headers?.["x-state"] || request?.headers?.state;
 
-        const contentType = file?.["content-type"] || getContentType({
+        const contentType = binaryContentType || file?.["content-type"] || getContentType({
             value: src, pathname: resolvedPathname, fallback: "text/html"
         });
 
         // 6. Output Normalization and Rendering
-        const finalSrc = await normalizeSrc({
+        const finalSrc = binary ? src : await normalizeSrc({
             src,
             contentType: getContentType({ contentType }),
             pathname: resolvedPathname,
@@ -237,6 +226,7 @@ async function send(request, response, requestUrl) {
             method: request.method,
             src: finalSrc,
             statusCode,
+            byteRange,
             headers: { "Content-Type": contentType },
             file,
             organizationId: organizationId,
@@ -247,7 +237,7 @@ async function send(request, response, requestUrl) {
         });
 
         // 8. Async Sitemap Check
-        if (fileServerConfig.enableSitemapCheck && file && statusCode < 400) {
+        if (!binary && fileServerConfig.enableSitemapCheck && file && statusCode < 400) {
             await sitemap.check({ file, host: hostname, db: activeDb });
         }
 
@@ -393,11 +383,13 @@ async function resolveByteResponse({ pathname, hostname, organizationId, db, ses
     return { file, src, statusCode, byteRange, contentType };
 }
 
-async function resolveFile({ pathname, hostname, organizationId, db, session, request, recursive = false, byteResponse = false }) {
+async function resolveFile({ pathname, hostname, organizationId, db, session, request, recursive = false, byteResponse = false, onBinaryResolution }) {
     const activeDb = db || (server ? server.db : null);
     if (byteResponse && !recursive && request) {
+        onBinaryResolution?.(true);
         const binary = await resolveByteResponse({ pathname, hostname, organizationId, db: activeDb, session, request });
         if (binary) return { ...binary, resolvedPathname: binary.file.pathname, binary: true };
+        onBinaryResolution?.(false);
     }
     let statusCode = 200;
     let file;
