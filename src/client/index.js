@@ -29,7 +29,7 @@ import Observer from "@cocreate/observer";
 import { actions as Actions } from "@cocreate/elements";
 import "@cocreate/render";
 import { queryElements } from "@cocreate/utils";
-import { encodeContent, decodeContent, getContentType } from "@cocreate/utils/file";
+import { encodeContent, decodeContent, getContentType, isTextContentType } from "@cocreate/utils/file";
 
 /**
  *
@@ -624,12 +624,8 @@ async function getFiles(fileInputs, readAs) {
 		const selected = inputs.get(input);
 		if (selected) {
 			for (let file of Array.from(selected.values())) {
-				if (!file.src) {
-					// if (readAs === 'blob')
-					file.src = file;
-					// else
-					//     await readFile(file, readAs)
-				}
+				if (readAs !== undefined) await readFile(file, readAs);
+				else if (!file.src) await readFile(file);
 
 				let fileObject = { ...file };
 				fileObject.size = file.size;
@@ -667,17 +663,25 @@ async function getCustomData(file) {
 
 // This function reads the file and returns its src
 async function readFile(file, readAs) {
-    const fileType = getContentType({ contentType: file.type, fallback: "" }).split("/");
-    if (fileType[1] === "directory" || readAs === "blob") return file;
+    const contentType = getContentType({
+        contentType: file.type,
+        value: file,
+        pathname: file.name,
+        fallback: "application/octet-stream"
+    });
+    if (contentType === "text/directory") return file;
+
+    if (readAs === "blob") {
+        file.src = file;
+        return file;
+    }
 
     if (!readAs) {
-        if (["image", "video", "audio"].includes(fileType[0]) || fileType[1] === "pdf") {
-            readAs = "readAsDataURL";
-        } else if (["doc", "msword", "docx", "xlsx", "pptx"].includes(fileType[1])) {
-            readAs = "readAsBinaryString";
-        } else {
-            readAs = "readAsText";
+        if (!isTextContentType(contentType)) {
+            file.src = file;
+            return file;
         }
+        readAs = "readAsText";
     }
 
     if (readAs === "readAsDataURL") {

@@ -48,17 +48,48 @@ test('file-select reads its stored file from the render controller',async()=>{
  assert.equal(result.pathname,'/media/avatar.png');
  assert.equal(result.src,preview.currentSrc);
 });
-test('getFiles preserves native File metadata and prepared image contents',async()=>{
- const file=new File(['image'],'logo.png',{type:'image/png',lastModified:123});
- file.src='data:image/png;base64,aW1hZ2U=';
+test('getFiles preserves native binary content, metadata, and custom file data',async()=>{
+ const helpers=await import('@cocreate/utils/file');
+ const readFile=vm.runInNewContext('('+source.slice(source.indexOf('async function readFile('),source.indexOf('\nfunction setFiles('))+')',helpers);
+ const file=new File([Uint8Array.of(0,255)],'logo.png',{type:'image/png',lastModified:123});
  file.pathname='/logo.png';
  const input={};const inputs=new Map([[input,new Map([['logo',file]])]]);
- const getFiles=vm.runInNewContext('('+source.slice(source.indexOf('async function getFiles('),source.indexOf('\nasync function getCustomData'))+')',{inputs,getCustomData:async()=>{}});
+ const getFiles=vm.runInNewContext('('+source.slice(source.indexOf('async function getFiles('),source.indexOf('\nasync function getCustomData'))+')',{
+  inputs,readFile,getCustomData:async value=>{value.caption='custom';}
+ });
  const [result]=await getFiles([input]);
  assert.equal(result.name,'logo.png');assert.equal(result.type,'image/png');
- assert.equal(result.size,5);assert.equal(result.lastModified,123);
- assert.equal(result.src,file.src);assert.equal(result.pathname,'/logo.png');
+ assert.equal(result.size,2);assert.equal(result.lastModified,123);
+ assert.equal(result.src,file);assert.equal(result.pathname,'/logo.png');assert.equal(result.caption,'custom');
  assert.equal(result.name.replace(/[\\/]/g,'-'),'logo.png');
+});
+test('getFiles applies an explicitly requested read mode',async()=>{
+ const helpers=await import('@cocreate/utils/file');
+ const readFile=vm.runInNewContext('('+source.slice(source.indexOf('async function readFile('),source.indexOf('\nfunction setFiles('))+')',helpers);
+ const file=new File(['plain'],'notes.txt',{type:'text/plain'});
+ const input={};const inputs=new Map([[input,new Map([['notes',file]])]]);
+ const getFiles=vm.runInNewContext('('+source.slice(source.indexOf('async function getFiles('),source.indexOf('\nasync function getCustomData'))+')',{
+  inputs,readFile,getCustomData:async()=>{}
+ });
+ const [result]=await getFiles([input],'readAsArrayBuffer');
+ assert.equal(Object.prototype.toString.call(result.src),'[object ArrayBuffer]');
+ assert.deepEqual(Array.from(new Uint8Array(result.src)),Array.from(new TextEncoder().encode('plain')));
+});
+test('getFiles preserves native content and order for multiple selected files',async()=>{
+ const helpers=await import('@cocreate/utils/file');
+ const readFile=vm.runInNewContext('('+source.slice(source.indexOf('async function readFile('),source.indexOf('\nfunction setFiles('))+')',helpers);
+ const first=new File([Uint8Array.of(0)],'first.bin',{type:'application/octet-stream'});
+ const second=new File([Uint8Array.of(255)],'second.bin',{type:'application/octet-stream'});
+ const prepared=new Blob([Uint8Array.of(7)],{type:'application/octet-stream'});
+ first.src=prepared;
+ const input={};const inputs=new Map([[input,new Map([['first',first],['second',second]])]]);
+ const getFiles=vm.runInNewContext('('+source.slice(source.indexOf('async function getFiles('),source.indexOf('\nasync function getCustomData'))+')',{
+  inputs,readFile,getCustomData:async()=>{}
+ });
+ const result=await getFiles([input]);
+ assert.equal(result.length,2);
+ assert.equal(result[0].src,prepared);
+ assert.equal(result[1].src,second);
 });
 test('renderable files expose native File metadata as own properties',()=>{
  const file=new File(['image'],'logo.png',{type:'image/png',lastModified:123});
@@ -81,10 +112,10 @@ test('file selection notifies the picker without a render template',async()=>{
  input.getAttribute=name=>name==='realtime'?'false':null;
  input.hasAttribute=()=>false;input.renderValue=()=>{};
  let saved=false;input.save=()=>{saved=true;};let selected=false;
- input.addEventListener('filesSelected',()=>{selected=true;assert.equal(inputs.get(input).size,1);assert.equal(file.src,'data:image/png;base64,aW1hZ2U=');});
+ input.addEventListener('filesSelected',()=>{selected=true;assert.equal(inputs.get(input).size,1);assert.equal(file.src,file);});
  const fileEvent=vm.runInNewContext('('+source.slice(source.indexOf('async function fileEvent('),source.indexOf('\nasync function getDirectoryHandles'))+')',{
   inputs,Files:new Map(),CustomEvent,console,
-  readFile:async file=>{file.src='data:image/png;base64,aW1hZ2U=';},getFileId:async file=>file.pathname
+  readFile:async file=>{file.src=file;},getFileId:async file=>file.pathname
  });
  await fileEvent({currentTarget:input});
  assert.equal(selected,true);assert.equal(saved,false);
