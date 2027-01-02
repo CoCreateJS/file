@@ -10,7 +10,8 @@ test('HTTP binary ranges through the File server', async (t) => {
         'content-type': 'video/mp4',
         srcMetadata: { type: 'Uint8Array', size: source.length },
         headers: { 'cache-control': 'public, max-age=60', etag: '"v1"' },
-        src: source
+        src: { $binary: 1 },
+        $binary: [new Uint8Array([99]), source]
     };
     const requests = [];
     let alterBytes;
@@ -26,14 +27,17 @@ test('HTTP binary ranges through the File server', async (t) => {
                 const uuid = predicates.find(item => item.uuid)?.uuid;
                 if ((path && path !== record.pathname) || (uuid && uuid !== record.uuid))
                     return { object: [] };
-                const result = { ...record };
+                const result = { ...record, $binary: [...record.$binary] };
                 const bytes = predicates.find(item => item.src?.$bytes)?.src.$bytes;
                 if (request.filter.key?.src === 0) delete result.src;
                 else if (bytes) {
                     assert.equal(bytes.type, 'Uint8Array');
                     assert.equal(uuid, record.uuid);
                     assert.equal(request.organizationId, 'org-uuid');
-                    result.src = source.slice(bytes.position, bytes.position + bytes.length);
+                    const selected = source.subarray(bytes.position, bytes.position + bytes.length);
+                    const view = new Uint8Array(selected.byteLength + 4);
+                    view.set(selected, 2);
+                    result.$binary[1] = view.subarray(2, 2 + selected.byteLength);
                     if (alterBytes) await alterBytes(result);
                 }
                 return { object: [result] };
@@ -138,8 +142,8 @@ test('HTTP binary ranges through the File server', async (t) => {
     });
     for (const [name, alter] of [
         ['DB rejection', () => { throw new Error('fixture DB failure'); }],
-        ['wrong binary type', result => { result.src = 'not binary'; }],
-        ['wrong binary length', result => { result.src = new Uint8Array(1); }],
+        ['wrong binary type', result => { result.$binary[1] = 'not binary'; }],
+        ['wrong binary length', result => { result.$binary[1] = new Uint8Array(1); }],
         ['changed size', result => { result.srcMetadata = { ...result.srcMetadata, size: 9999 }; }],
         ['changed MIME', result => { result['content-type'] = 'audio/mp4'; }],
         ['changed access policy', result => { result.headers = { 'cache-control': 'private' }; }],

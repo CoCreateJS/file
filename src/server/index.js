@@ -317,6 +317,21 @@ function fileBytesQuery(request, uuid, { position, length }) {
     };
 }
 
+// DB binary references are local to the returned object and its $binary collection.
+function sourceFromRecord(record) {
+    const source = record?.src;
+    if (!source || typeof source !== "object" || Array.isArray(source) ||
+        !Object.prototype.hasOwnProperty.call(source, "$binary")) return source;
+
+    const index = source.$binary;
+    const binaries = record.$binary;
+    if (Object.keys(source).length !== 1 || !Number.isSafeInteger(index) || index < 0 ||
+        !Array.isArray(binaries) || index >= binaries.length || !(binaries[index] instanceof Uint8Array)) {
+        throw new Error("Invalid DB binary src reference");
+    }
+    return binaries[index];
+}
+
 // Range is defined for GET only. If-Range requires a strong validator.
 function requestRange(request, file) {
     if (request?.method !== "GET") return undefined;
@@ -365,13 +380,14 @@ async function resolveByteResponse({ file, query, db, request, policy }) {
             else {
                 const result = await db.execute(fileBytesQuery(query, file.uuid, { position, length }));
                 const record = !result?.error && result?.object?.find(item => item.uuid === file.uuid);
+                const recordSrc = sourceFromRecord(record);
                 if (!record || getCachePolicy(record).policy !== "public" ||
                     record.srcMetadata?.size !== size || record.srcMetadata?.type !== metadata.type ||
                     record["content-type"] !== contentType ||
-                    !(record.src instanceof Uint8Array) || record.src.byteLength !== length) {
+                    !(recordSrc instanceof Uint8Array) || recordSrc.byteLength !== length) {
                     throw new Error("Binary resource changed or byte retrieval failed");
                 }
-                src = record.src;
+                src = recordSrc;
             }
         }
     }
@@ -435,14 +451,14 @@ async function resolveFile({ pathname, hostname, organizationId, db, session, re
         file = createResponseFile(pathname, statusCode);
     } else if (statusCode === 200) statusCode = cachePolicy.status;
 
-    let src = statusCode === 304 ? null : file?.src || "";
+    let src = statusCode === 304 ? null : sourceFromRecord(file) || "";
     if (statusCode !== 304 && file?.uuid && file.src == null) {
         const result = await activeDb.execute({
             execute: "db.object.read", host: hostname, array: file.array,
             object: { uuid: file.uuid }, organizationId: organizationId
         });
         const payload = result?.object?.find(item => String(item.uuid) === String(file.uuid));
-        src = payload?.src || "";
+        src = sourceFromRecord(payload) || "";
     }
     if (statusCode === 200 && !src) {
         statusCode = 404;
