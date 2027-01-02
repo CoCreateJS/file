@@ -1,5 +1,5 @@
 import { SocketClient as socket } from '@cocreate/socket';
-import { encodeContent, decodeContent, getContentType } from "@cocreate/utils/file";
+import { encodeContent, decodeContent, getContentType, isTextContentType } from "@cocreate/utils/file";
 import Config from "@cocreate/config";
 import fs from "fs";
 import path from "path";
@@ -311,7 +311,7 @@ export default async function file(
 
             let values = {
                 "{{name}}": name || "",
-                "{{source}}": Buffer.isBuffer(source) ? encodeContent({ value: source, contentType: mimeType, format: "data-url" }) : source || "",
+                "{{source}}": typeof source === "string" ? source : "",
                 "{{directory}}": directoryName || "",
                 "{{path}}": Path || "",
                 "{{pathname}}": pathname,
@@ -370,6 +370,8 @@ export default async function file(
 
                 data.object = object;
 
+                let binarySourceTemplateValue;
+
                 if (!data.object._id) {
                     data.filter = {
                         query: {
@@ -401,14 +403,21 @@ export default async function file(
 
                 for (const key of Object.keys(directory.object)) {
                     if (typeof directory.object[key] === "string") {
+                        if (directory.object[key] === "{{source}}") {
+                            data.object[key] = source;
+                            continue;
+                        }
                         let variables = directory.object[key].match(
                             /{{([A-Za-z0-9_.,\[\]\-\/ ]*)}}/g
                         );
                         if (variables) {
                             for (let variable of variables) {
                                 let replacement = values[variable];
-                                if (key === 'src' && variable === '{{source}}' && Buffer.isBuffer(source)) {
-                                    replacement = encodeContent({ value: source, contentType: mimeType, format: "data-url" });
+                                if (variable === "{{source}}" && Buffer.isBuffer(source)) {
+                                    binarySourceTemplateValue ??= encodeContent({
+                                        value: source, contentType: mimeType, format: "data-url"
+                                    });
+                                    replacement = binarySourceTemplateValue;
                                 }
                                 data.object[key] = replaceTemplateVariable(
                                     data.object[key],
@@ -446,9 +455,6 @@ export default async function file(
     }
 
     async function getSource(filePath, mimeType, isSymlink) {
-        const base64MimeTypes = /^(image|audio|video|font\/(woff2?|ttf|otf|eot)|application\/vnd\.ms-fontobject|application\/x-font-.*|application\/octet-stream)/;
-        const needsBase64 = base64MimeTypes.test(mimeType);
-
         let resolvedPath = filePath;
         if (isSymlink) {
             resolvedPath = await realpathAsync(filePath);
@@ -462,11 +468,9 @@ export default async function file(
             return "";
         }
 
-        if (needsBase64) {
-            return fileBuffer;
-        } else {
-            return decodeContent({ value: fileBuffer, format: "text" });
-        }
+        return isTextContentType(mimeType)
+            ? decodeContent({ value: fileBuffer, format: "text" })
+            : fileBuffer;
     }
 
     async function getData(filePath, mimeType, isSymlink) {

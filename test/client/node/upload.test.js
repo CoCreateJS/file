@@ -105,30 +105,46 @@ function contentFixture(t, name, content) {
     fs.rmSync(path.join(f.directory, 'src', 'example.txt'));
     fs.writeFileSync(path.join(f.directory, 'src', name), content);
     f.config.directories[0].object = {
-        name: '{{name}}', src: '{{source}}', mirror: '{{source}}',
+        name: '{{name}}', src: '{{source}}', mirror: 'Mirror: {{source}}',
+        description: 'Source: {{source}}',
         pathname: '{{pathname}}', directory: '{{directory}}', path: '{{path}}',
         'content-type': '{{content-type}}'
     };
     return f;
 }
 
-for (const [name, content, contentType, encoded] of [
-    ['notes.txt', Buffer.from('\ufeffcafé 🌍 $& $` $\' $$'), 'text/plain', false],
+for (const [name, content, contentType, binary] of [
+    ['index.html', Buffer.from('<h1>café</h1>'), 'text/html', false],
+    ['site.css', Buffer.from('body { color: red }'), 'text/css', false],
     ['module.mjs', Buffer.from('export default { value: "$&" };'), 'text/javascript', false],
+    ['records.json', Buffer.from('{"ok":true}'), 'application/json', false],
+    ['icon.svg', Buffer.from('<svg>café</svg>'), 'image/svg+xml', false],
+    ['feed.xml', Buffer.from('<feed />'), 'application/xml', false],
+    ['notes.txt', Buffer.from('\ufeffcafé 🌍 $& $` $\' $$'), 'text/plain', false],
+    ['document.pdf', Buffer.from([0, 255, 254, 1]), 'application/pdf', true],
     ['image.png', Buffer.from([0, 255, 254, 1]), 'image/png', true],
     ['image.PNG', Buffer.from([0, 255, 254, 1]), 'image/png', true],
-    ['icon.svg', Buffer.from('<svg>café</svg>'), 'image/svg+xml', true],
+    ['sound.mp3', Buffer.from([0, 255, 128, 1]), 'audio/mpeg', true],
+    ['clip.mp4', Buffer.from([0, 255, 128, 1]), 'video/mp4', true],
     ['font.WOFF2', Buffer.from([0, 255, 128, 1]), 'font/woff2', true],
-    ['notes.custom', Buffer.from('unchanged text'), '', false]
+    ['notes.custom', Buffer.from([0, 255, 254, 1]), '', true],
+    ['empty.unknown', Buffer.alloc(0), '', true]
 ]) {
-    test(`uploader prepares ${name} using shared MIME and content helpers`, async t => {
+    test(`uploader preserves the correct native or text representation for ${name}`, async t => {
         const f = contentFixture(t, name, content);
         await file(f.config, f.configPath, f.directory);
         assert.equal(f.requests.mock.callCount(), 1);
         const request = f.requests.mock.calls[0].arguments[0];
-        const expected = encoded ? `data:${contentType};base64,${content.toString('base64')}` : content.toString('utf8');
-        assert.equal(request.object.src, expected);
-        assert.equal(request.object.mirror, expected);
+        const expected = binary ? content : content.toString('utf8');
+        const embedded = binary
+            ? `data:${contentType || 'application/octet-stream'};base64,${content.toString('base64')}`
+            : content.toString('utf8');
+        if (binary) {
+            assert.ok(Buffer.isBuffer(request.object.src));
+            assert.deepEqual(request.object.src, expected);
+        } else assert.equal(request.object.src, expected);
+        assert.equal(request.object.mirror, `Mirror: ${embedded}`);
+        assert.equal(request.object.description, `Source: ${embedded}`);
         assert.equal(request.object['content-type'], contentType);
         assert.equal(request.object.name, name);
         assert.equal(request.object.pathname, `/src/${name}`);
@@ -137,6 +153,17 @@ for (const [name, content, contentType, encoded] of [
         assert.deepEqual(f.exits, [0]);
     });
 }
+
+test('an exact binary source placeholder reaches Socket without data URL conversion', async t => {
+    const bytes = Buffer.from([0, 255, 128, 1]);
+    const f = contentFixture(t, 'payload.custom', bytes);
+    f.config.directories[0].object = { src: '{{source}}' };
+    await file(f.config, f.configPath, f.directory);
+    const request = f.requests.mock.calls[0].arguments[0];
+    assert.ok(Buffer.isBuffer(request.object.src));
+    assert.deepEqual(request.object.src, bytes);
+    assert.equal(Object.hasOwn(request.object, '$binary'), false);
+});
 
 test('uploader resolves a symlink while retaining the uploaded filename MIME type', async t => {
     const content = Buffer.from([0, 255, 254, 1]);
@@ -148,7 +175,7 @@ test('uploader resolves a symlink while retaining the uploaded filename MIME typ
     fs.symlinkSync(target, link);
     await file(f.config, f.configPath, link);
     const request = f.requests.mock.calls[0].arguments[0];
-    assert.equal(request.object.src, 'data:image/png;base64,AP/+AQ==');
+    assert.deepEqual(request.object.src, content);
     assert.equal(request.object['content-type'], 'image/png');
     assert.deepEqual(f.exits, [0]);
 });
